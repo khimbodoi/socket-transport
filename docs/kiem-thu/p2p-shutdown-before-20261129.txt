@@ -1,0 +1,55 @@
+test_disconnect_cancels_writer_while_send_is_in_progress (test_p2p_shutdown.TestP2PShutdown.test_disconnect_cancels_writer_while_send_is_in_progress) ... FAIL
+test_disconnect_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_disconnect_does_not_wait_for_file_send_lock) ... FAIL
+test_leave_closes_both_ends_and_can_reconnect (test_p2p_shutdown.TestP2PShutdown.test_leave_closes_both_ends_and_can_reconnect) ... FAIL
+test_quit_destroys_window_without_waiting_for_slow_cleanup (test_p2p_shutdown.TestP2PShutdown.test_quit_destroys_window_without_waiting_for_slow_cleanup) ... FAIL
+test_stop_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_stop_does_not_wait_for_file_send_lock) ... FAIL
+
+======================================================================
+FAIL: test_disconnect_cancels_writer_while_send_is_in_progress (test_p2p_shutdown.TestP2PShutdown.test_disconnect_cancels_writer_while_send_is_in_progress)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\AppData\Local\Temp\tmpbv4vd2tc\test_p2p_shutdown.py", line 139, in test_disconnect_cancels_writer_while_send_is_in_progress
+    self.assertLess(time.monotonic() - started, 0.2)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1.2000029999762774 not less than 0.2
+
+======================================================================
+FAIL: test_disconnect_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_disconnect_does_not_wait_for_file_send_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\AppData\Local\Temp\tmpbv4vd2tc\test_p2p_shutdown.py", line 79, in test_disconnect_does_not_wait_for_file_send_lock
+    self.assertLess(time.monotonic() - started, 0.2)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0.6000032000010833 not less than 0.2
+
+======================================================================
+FAIL: test_leave_closes_both_ends_and_can_reconnect (test_p2p_shutdown.TestP2PShutdown.test_leave_closes_both_ends_and_can_reconnect)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\AppData\Local\Temp\tmpbv4vd2tc\test_p2p_shutdown.py", line 62, in test_leave_closes_both_ends_and_can_reconnect
+    self.assertFalse(any(c.connected for c in a.get_conversations_snapshot()))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_quit_destroys_window_without_waiting_for_slow_cleanup (test_p2p_shutdown.TestP2PShutdown.test_quit_destroys_window_without_waiting_for_slow_cleanup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\AppData\Local\Temp\tmpbv4vd2tc\test_p2p_shutdown.py", line 112, in test_quit_destroys_window_without_waiting_for_slow_cleanup
+    self.assertLess(elapsed, 0.2)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: 0.6270269000087865 not less than 0.2
+
+======================================================================
+FAIL: test_stop_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_stop_does_not_wait_for_file_send_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\User\AppData\Local\Temp\tmpbv4vd2tc\test_p2p_shutdown.py", line 94, in test_stop_does_not_wait_for_file_send_lock
+    self.assertLess(time.monotonic() - started, 0.35)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0.6004404000123031 not less than 0.35
+
+----------------------------------------------------------------------
+Ran 5 tests in 3.749s
+
+FAILED (failures=5)

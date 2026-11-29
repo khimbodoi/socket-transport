@@ -308,11 +308,10 @@ class P2PNode:
             self._server_sock = None
             sessions = list(self._sessions.values())
             self._sessions.clear()
+            for conv in self._conversations.values():
+                conv.connected = False
 
         self._stop_event.set()
-
-        if self.discovery is not None:
-            self.discovery.stop(send_goodbye=True)
 
         if srv is not None:
             try:
@@ -320,14 +319,13 @@ class P2PNode:
             except OSError:
                 pass
 
-        bye_pkt = encode_message(make_message("bye"))
+        # Closing TCP produces EOF at the peer and cancels blocked writes.
+        # Never wait for send_lock just to send a best-effort bye packet.
         for sess in sessions:
-            try:
-                with sess.send_lock:
-                    send_msg(sess.sock, bye_pkt)
-            except OSError:
-                pass
             self._teardown_session(sess, emit_event=False)
+
+        if self.discovery is not None:
+            self.discovery.stop(send_goodbye=True)
 
         for t in (self._accept_thread, self._disc_bridge_thread):
             if t is not None and t.is_alive() and t is not threading.current_thread():
@@ -483,11 +481,6 @@ class P2PNode:
                 conv.connected = False
         if sess is None:
             return False
-        try:
-            with sess.send_lock:
-                send_msg(sess.sock, encode_message(make_message("bye")))
-        except OSError:
-            pass
         self._teardown_session(sess, emit_event=True, reason="Đã đóng kết nối với peer.")
         return True
 
@@ -1482,6 +1475,7 @@ class P2PNode:
         self, sess: _PeerSession, emit_event: bool = True, reason: str = ""
     ) -> None:
         sess.closed.set()
+        self._close_socket_quietly(sess.sock)
         try:
             sess.outgoing.put_nowait(None)
         except queue.Full:
@@ -1506,8 +1500,6 @@ class P2PNode:
                         },
                     )
                 )
-
-        self._close_socket_quietly(sess.sock)
 
         if emit_event:
             self.events.put(

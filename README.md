@@ -87,8 +87,8 @@ Sau tối đa `3 giây`, các cửa sổ tự động thấy nhau trong danh sá
 | `/chat <tên \| STT \| ip:port>` | Chọn peer và mở/chuyển sang hội thoại TCP trực tiếp |
 | `/send <đường_dẫn_file>` | Gửi file trực tiếp tới peer đang chat (bỏ trống đường dẫn sẽ mở hộp thoại chọn file) |
 | `/status <online\|away>` | Đổi trạng thái hiện diện và phát quảng bá qua UDP ngay lập tức |
-| `/leave` | Đóng khung hội thoại hiện tại, quay về sảnh chờ P2P |
-| `/quit` | Phát gói tạm biệt `bye`, đóng toàn bộ socket và thoát chương trình |
+| `/leave` | Đóng kết nối TCP với peer hiện tại và quay về sảnh; có thể `/chat` lại |
+| `/quit` | Đóng cửa sổ ngay; worker nền đóng TCP/dọn file dở và phát tạm biệt UDP |
 | `/help` | Hiện bảng tóm tắt các lệnh hỗ trợ |
 
 ---
@@ -145,10 +145,10 @@ server.py + client.py       Bản TCP echo dòng lệnh ban đầu
 
 ## 6. Kiểm thử tự động
 
-Chạy toàn bộ **41 bài kiểm thử** (gồm **5 bài tích hợp P2P/UDP mới** và **36 bài kiểm thử giao thức/transport/đa phòng trước đó**):
+Chạy toàn bộ **47 bài kiểm thử** (6 bài P2P/UDP, 5 bài hồi quy leave/shutdown và 36 bài trước đó):
 
 ```powershell
-py -X utf8 -m unittest -v test_p2p_lan_chat test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes
+py -X utf8 -m unittest -v test_p2p_lan_chat test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes test_p2p_shutdown
 ```
 
 Chỉ chạy riêng bộ kiểm thử P2P chuẩn đề:
@@ -156,3 +156,12 @@ Chỉ chạy riêng bộ kiểm thử P2P chuẩn đề:
 ```powershell
 py -X utf8 -m unittest -v test_p2p_lan_chat
 ```
+
+
+## 7. Trạng thái nghiệm thu ngày 29/11/2026
+
+- R01 (`/leave` còn giữ TCP) và R02 (thoát GUI đợi khóa gửi) đã sửa trên branch P2P. Theo dõi [issue #6](https://github.com/khimbodoi/socket-transport/issues/6).
+- `/leave` đóng đúng session hiện tại; peer bên kia nhận EOF và có thể kết nối lại. `/quit` không chờ gửi TCP `bye`: đóng socket để hủy I/O, dọn mạng/đợi thread ở worker nền không đụng widget Tk.
+- Cửa sổ đóng trước khi cleanup mạng hoàn tất; worker không phải daemon để tiến trình có thời gian dọn tài nguyên. Tin/file đang gửi có thể bị hủy khi người dùng ngắt, không tự gửi lại.
+- Kết quả cục bộ: 47/47 đạt. [Biên bản TXT](docs/KET_QUA_P2P_20261129.txt), [log](docs/kiem-thu/p2p-full-20261129.txt).
+- **LAN hai máy thật: chưa thử, chủ dự án thực hiện sau.** Báo cáo 5–10 trang và ảnh Wireshark UDP/TCP handshake chưa được coi là đã hoàn tất. Kết quả localhost không thay cho demo hai máy.

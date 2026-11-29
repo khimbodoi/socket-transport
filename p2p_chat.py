@@ -26,6 +26,7 @@ import queue
 import socket
 import subprocess
 import sys
+import threading
 import tkinter as tk
 from tkinter import filedialog, font as tkfont, ttk
 from typing import Dict, List, Optional
@@ -315,6 +316,7 @@ class P2PChatGUI:
         self._ime_composing = False
         self._updating_peer_listbox = False
         self._closed = False
+        self._shutdown_thread: Optional[threading.Thread] = None
         self._poll_after_id: Optional[str] = None
 
         self._peer_rows: List[PeerConversation] = []
@@ -704,7 +706,7 @@ class P2PChatGUI:
 
         self.leave_peer_btn = ttk.Button(
             banner,
-            text="Đóng khung chat (/leave)",
+            text="Ngắt chat (/leave)",
             style="Secondary.TButton",
             command=self.leave_active_conversation,
         )
@@ -1099,6 +1101,10 @@ class P2PChatGUI:
         self.open_peer_conversation(ip, port, pkey)
 
     def leave_active_conversation(self) -> None:
+        peer_key = self.node.active_peer_key
+        if peer_key is not None:
+            self._pending_chat_after_connect.pop(peer_key, None)
+            self.node.disconnect_peer(peer_key)
         self.node.set_active_peer(None)
         self._refresh_peer_sidebar()
         self._render_active_view()
@@ -1389,7 +1395,7 @@ class P2PChatGUI:
             "  • /chat <tên | STT | ip:port>   — Mở kết nối TCP trực tiếp và chuyển sang hội thoại với peer\n"
             "  • /send <đường_dẫn_file>        — Gửi file trực tiếp cho peer đang chat (tự lưu vào downloads/)\n"
             "  • /status <online|away>         — Đổi trạng thái hiện diện và phát quảng bá qua UDP\n"
-            "  • /leave                        — Đóng khung chat hiện tại, quay về sảnh chờ\n"
+            "  • /leave                        — Đóng TCP với peer hiện tại, quay về sảnh chờ\n"
             "  • /quit                         — Phát tín hiệu rời mạng, đóng kết nối và thoát chương trình\n"
             "  • /help                         — Hiện lại bảng hướng dẫn này"
         )
@@ -1628,10 +1634,14 @@ class P2PChatGUI:
                 pass
             self._poll_after_id = None
 
-        try:
-            self.node.stop()
-        except Exception:
-            pass
+        # UDP shutdown and thread joins can wait; never perform them on Tk.
+        # Non-daemon cleanup finishes releasing sockets/files after the window closes.
+        self._shutdown_thread = threading.Thread(
+            target=self.node.stop,
+            name="p2p-shutdown-worker",
+            daemon=False,
+        )
+        self._shutdown_thread.start()
 
         try:
             self.chat_text.configure(state="normal")
