@@ -4,6 +4,10 @@
 
 Áp dụng cho code tại commit `3347aa2e11b07822e8022562755b9005922c1ef3`. Xem [biên bản](KET_QUA_KIEM_THU.md) để phân biệt kết quả chạy thực tế với tiêu chí nghiệm thu dự kiến.
 
+## Cập nhật riêng P2P — 29/11/2026
+
+R01 (`/leave` giữ TCP) và R02 (thoát đợi khóa gửi) đã sửa trên branch P2P `fix/p1-and-discord-ui`; 47/47 test đạt cục bộ. [Biên bản](KET_QUA_P2P_20261129.txt). LAN hai máy **chưa thử**, chủ dự án làm sau. Bảng Dxx bên dưới giữ lịch sử/phạm vi mô-đun đa phòng cũ, không gộp lẫn với R01/R02 hoặc coi mọi mục đều đã sửa trên main.
+
 ## Cách đọc mức ưu tiên
 
 - **P1:** ưu tiên trước khi chốt phần chat/phòng/file vì có thể sai quyền, sai dữ liệu hoặc sai phiên kết nối. D01 là giới hạn thiết kế đã biết, cần nhóm chốt phạm vi xác thực.

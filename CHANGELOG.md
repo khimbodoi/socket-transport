@@ -2,6 +2,16 @@
 
 Lịch sử thay đổi theo ngày, bản mới nhất ở trên. Chưa phát hành phiên bản có tag. Mã Dxx trỏ tới cùng một vấn đề trong biên bản và kế hoạch sửa; số issue/PR của GitHub là số riêng.
 
+## 2026-11-29 — Sửa P2P R01/R02: đóng chat và thoát không đợi gửi
+
+- **R01:** `/leave` nay gọi `disconnect_peer()` cho peer đang mở, xóa tin đang chờ reconnect của hội thoại đó rồi về sảnh. TCP đóng ở cả hai đầu; `/chat` lại hoạt động. Không xóa lịch sử đã có.
+- **R02:** bỏ gửi TCP `bye` đồng bộ dưới `send_lock` trong `disconnect_peer()` và `stop()`. Teardown đặt cờ đóng và đóng socket trước khi dọn file để hủy I/O đang chạy. Peer nhận EOF; UDP vẫn có thông báo tạm biệt khi dừng discovery.
+- `on_close()` tạo đúng một worker cleanup không phải daemon; các bước vẽ/xóa widget vẫn trên Tk. Cửa sổ đóng ngay, cleanup mạng/đợi thread tiếp tục ở nền. Đóng lặp không tạo worker trùng.
+- Thêm 5 bài `test_p2p_shutdown.py`: leave/EOF/reconnect, disconnect và stop khi khóa bận, GUI đóng khi cleanup chậm, và hủy send đang chạy (mô phỏng I/O bằng Event, không dựa kích thước buffer OS).
+- Cùng 5 bài không đạt trên runtime cũ `a917711`, đạt trên bản sửa; tổng hợp **47/47 đạt cục bộ**. [Log trước](docs/kiem-thu/p2p-shutdown-before-20261129.txt), [log sau](docs/kiem-thu/p2p-shutdown-after-20261129.txt), [log tổng hợp](docs/kiem-thu/p2p-full-20261129.txt).
+- Cập nhật README từ 41/5 bài thành 47 tổng, 6 P2P + 5 shutdown + 36 cũ. [Biên bản TXT](docs/KET_QUA_P2P_20261129.txt), [issue #6](https://github.com/khimbodoi/socket-transport/issues/6).
+- **Kiểm thử LAN hai máy để chủ dự án làm sau, trạng thái chưa thử.** Không tuyên bố đã hoàn tất báo cáo/Wireshark hoặc mọi ca biên.
+
 ## 2026-11-29 — Bổ sung kiến trúc P2P LAN Chat & File Sharing hoàn chỉnh theo đề bài
 
 ### Đã bổ sung & hoàn thiện

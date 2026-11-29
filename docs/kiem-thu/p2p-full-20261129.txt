@@ -1,0 +1,59 @@
+test_two_live_p2p_guis_discovery_commands_chat_and_file_preview (test_p2p_lan_chat.TestLiveP2PGUIAndCommands.test_two_live_p2p_guis_discovery_commands_chat_and_file_preview) ... ok
+test_abrupt_disconnect_cleans_up_partial_file_and_bad_endpoint_fails_cleanly (test_p2p_lan_chat.TestP2PNodeCore.test_abrupt_disconnect_cleans_up_partial_file_and_bad_endpoint_fails_cleanly) ... ok
+test_file_transfer_progress_auto_downloads_collision_and_concurrent_chat (test_p2p_lan_chat.TestP2PNodeCore.test_file_transfer_progress_auto_downloads_collision_and_concurrent_chat) ... ok
+test_multi_peer_direct_chat_history_and_unread_count (test_p2p_lan_chat.TestP2PNodeCore.test_multi_peer_direct_chat_history_and_unread_count) ... ok
+test_multi_nic_alternating_source_ips_do_not_flip_flop_or_spam (test_p2p_lan_chat.TestUDPDiscovery.test_multi_nic_alternating_source_ips_do_not_flip_flop_or_spam)
+Máy có nhiều card mạng (Wi-Fi 192.168.1.9 + VPN/WSL 172.16.0.2) không bị nhảy IP liên tục. ... ok
+test_udp_presence_away_duplicate_names_bye_and_timeout (test_p2p_lan_chat.TestUDPDiscovery.test_udp_presence_away_duplicate_names_bye_and_timeout) ... ok
+test_binary_file_sqlite_history_and_recall (test_client_integration.TestFullChatSystem.test_binary_file_sqlite_history_and_recall) ... ok
+test_private_room_join_request_approval_member_check_and_kick (test_client_integration.TestFullChatSystem.test_private_room_join_request_approval_member_check_and_kick)
+Kiểm chứng trọn vẹn: ... ok
+test_room_persistence_on_relogin_member_leave_and_admin_delete (test_client_integration.TestFullChatSystem.test_room_persistence_on_relogin_member_leave_and_admin_delete) ... ok
+test_protocol_and_gui_triple_slash_and_private_controls (test_client_integration.TestProtocolAndGUIControls.test_protocol_and_gui_triple_slash_and_private_controls) ... ok
+test_bad_json_and_oversized_frame_recovery (test_regression.TestChatRegression.test_bad_json_and_oversized_frame_recovery) ... ok
+test_binary_exact_bytes_zero_max_and_restart_history (test_regression.TestChatRegression.test_binary_exact_bytes_zero_max_and_restart_history) ... ok
+test_file_cannot_finish_in_room_after_kick (test_regression.TestChatRegression.test_file_cannot_finish_in_room_after_kick) ... ok
+test_hello_required_and_cannot_change_identity_mid_session (test_regression.TestChatRegression.test_hello_required_and_cannot_change_identity_mid_session) ... ok
+test_largest_client_chat_is_rejected_without_disconnect (test_regression.TestChatRegression.test_largest_client_chat_is_rejected_without_disconnect) ... ok
+test_multi_client_unicode_isolation_and_identity (test_regression.TestChatRegression.test_multi_client_unicode_isolation_and_identity) ... ok
+test_private_reject_reapply_kick_and_delete_permissions (test_regression.TestChatRegression.test_private_reject_reapply_kick_and_delete_permissions) ... ok
+test_recall_text_and_file_permissions_and_history (test_regression.TestChatRegression.test_recall_text_and_file_permissions_and_history) ... ok
+test_preview_save_and_recall_widgets (test_regression.TestGUIRegression.test_preview_save_and_recall_widgets) ... ok
+test_private_creation_requires_connection (test_regression.TestGUIRegression.test_private_creation_requires_connection) ... ok
+test_two_live_guis_chat_file_recall_and_reconnect (test_regression.TestGUIRegression.test_two_live_guis_chat_file_recall_and_reconnect) ... ok
+test_cli_unicode_empty_and_quit (test_regression.TestLegacyEcho.test_cli_unicode_empty_and_quit) ... ok
+test_file_and_payload_limits (test_regression.TestTransportAndSchema.test_file_and_payload_limits) ... ok
+test_schema_unhashable_type_is_protocol_error (test_regression.TestTransportAndSchema.test_schema_unhashable_type_is_protocol_error) ... ok
+test_split_header_and_coalesced_frames_empty_and_eof (test_regression.TestTransportAndSchema.test_split_header_and_coalesced_frames_empty_and_eof) ... ok
+test_truncated_header_and_body (test_regression.TestTransportAndSchema.test_truncated_header_and_body) ... ok
+test_cancelled_oserror_cannot_report_error_for_new_attempt (test_network_lifecycle.TestConnectionGeneration.test_cancelled_oserror_cannot_report_error_for_new_attempt) ... ok
+test_cancelled_refusal_cannot_report_error_for_new_attempt (test_network_lifecycle.TestConnectionGeneration.test_cancelled_refusal_cannot_report_error_for_new_attempt) ... ok
+test_cancelled_success_cannot_replace_new_socket (test_network_lifecycle.TestConnectionGeneration.test_cancelled_success_cannot_replace_new_socket) ... ok
+test_cancelled_timeout_cannot_clear_new_connecting_state (test_network_lifecycle.TestConnectionGeneration.test_cancelled_timeout_cannot_clear_new_connecting_state) ... ok
+test_chat_keeps_tk_responsive_and_delivers_after_lock_release (test_ui_send_queue.TestUISendQueue.test_chat_keeps_tk_responsive_and_delivers_after_lock_release) ... ok
+test_control_callbacks_only_enqueue_under_busy_send_lock (test_ui_send_queue.TestUISendQueue.test_control_callbacks_only_enqueue_under_busy_send_lock) ... ok
+test_disconnect_ignores_busy_send_lock_and_discards_pending_frames (test_ui_send_queue.TestUISendQueue.test_disconnect_ignores_busy_send_lock_and_discards_pending_frames) ... ok
+test_file_dialog_cannot_send_into_a_changed_session (test_ui_send_queue.TestUISendQueue.test_file_dialog_cannot_send_into_a_changed_session) ... ok
+test_full_queue_preserves_input_dialog_flag_and_approval_buttons (test_ui_send_queue.TestUISendQueue.test_full_queue_preserves_input_dialog_flag_and_approval_buttons) ... ok
+test_hello_enqueue_failure_closes_unregistered_session (test_ui_send_queue.TestUISendQueue.test_hello_enqueue_failure_closes_unregistered_session) ... ok
+test_hello_is_queued_and_requests_wait_for_server_ack (test_ui_send_queue.TestUISendQueue.test_hello_is_queued_and_requests_wait_for_server_ack) ... ok
+test_d02_concurrent_login_same_name_gets_distinct_identities (test_p1_fixes.TestP1Fixes.test_d02_concurrent_login_same_name_gets_distinct_identities)
+D02: 8 client cùng gửi hello trùng tên đồng thời đều nhận tên phân biệt. ... ok
+test_d04_atomic_file_save_blocked_when_kick_races_with_save (test_p1_fixes.TestP1Fixes.test_d04_atomic_file_save_blocked_when_kick_races_with_save)
+D04: Khi bị kick đúng lúc sắp lưu file, save_file_if_allowed từ chối nguyên tử. ... ok
+test_d05_deleted_private_room_cannot_be_recreated_by_late_chat_or_file (test_p1_fixes.TestP1Fixes.test_d05_deleted_private_room_cannot_be_recreated_by_late_chat_or_file)
+D05: Chat/file đến muộn sau khi Admin xóa phòng Private KHÔNG tạo lại phòng thành Public. ... ok
+test_d06_recall_arriving_before_late_history_never_restores_chat_or_image (test_p1_fixes.TestP1Fixes.test_d06_recall_arriving_before_late_history_never_restores_chat_or_image)
+D06: Sự kiện recall đến trước gói chat/file lịch sử; GUI vẫn giữ trạng thái đã thu hồi. ... ok
+test_d08_filename_byte_limit_and_resilient_history_replay (test_p1_fixes.TestP1Fixes.test_d08_filename_byte_limit_and_resilient_history_replay)
+D08: Từ chối filename vượt giới hạn byte UTF-8 và bỏ qua bản ghi cũ quá khổ khi phát lại lịch sử. ... ok
+test_disconnect_cancels_writer_while_send_is_in_progress (test_p2p_shutdown.TestP2PShutdown.test_disconnect_cancels_writer_while_send_is_in_progress) ... ok
+test_disconnect_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_disconnect_does_not_wait_for_file_send_lock) ... ok
+test_leave_closes_both_ends_and_can_reconnect (test_p2p_shutdown.TestP2PShutdown.test_leave_closes_both_ends_and_can_reconnect) ... ok
+test_quit_destroys_window_without_waiting_for_slow_cleanup (test_p2p_shutdown.TestP2PShutdown.test_quit_destroys_window_without_waiting_for_slow_cleanup) ... ok
+test_stop_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_stop_does_not_wait_for_file_send_lock) ... ok
+
+----------------------------------------------------------------------
+Ran 47 tests in 9.218s
+
+OK

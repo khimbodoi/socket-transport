@@ -2,6 +2,12 @@
 
 **Trạng thái: bản nháp chờ chủ dự án review; còn các ca chuyên sâu không đạt, chưa chốt nghiệm thu.**
 
+## Cập nhật P2P ngày 29/11/2026 (branch P2P, chưa phải main)
+
+R01/R02 đã sửa trên branch `fix/p1-and-discord-ui`: leave đóng TCP; GUI thoát không chờ khóa gửi. 5 bài hồi quy mới và toàn bộ **47/47 đạt cục bộ**. [Biên bản TXT](KET_QUA_P2P_20261129.txt), [log](kiem-thu/p2p-full-20261129.txt), [issue #6](https://github.com/khimbodoi/socket-transport/issues/6).
+
+LAN hai máy thật giữ trạng thái **chưa thử**, chủ dự án làm sau. Các phần bên dưới là lịch sử kiểm thử mô-đun đa phòng; không thay thế nghiệm thu P2P hoặc mặc nhiên cập nhật main.
+
 ## Cập nhật sau khi sửa D07 — 28/11/2026
 
 Đã chuyển các lời gọi gửi từ GUI sang hàng đợi có giới hạn, giữ giao diện phản hồi khi khóa gửi bận. Thêm chờ server xác nhận hello trước chat/lệnh/file; ngắt kết nối hủy ngay các frame chờ. Chủ dự án tự làm phần đầu; Codex hoàn thiện trạng thái phiên/hello và kiểm thử theo yêu cầu.
