@@ -163,6 +163,32 @@ class TestUDPDiscovery(unittest.TestCase):
             d2.stop(send_goodbye=False)
             d1.stop(send_goodbye=False)
 
+    def test_multi_nic_alternating_source_ips_do_not_flip_flop_or_spam(self) -> None:
+        """Máy có nhiều card mạng (Wi-Fi 192.168.1.9 + VPN/WSL 172.16.0.2) không bị nhảy IP liên tục."""
+        disc = PeerDiscovery(
+            username="Thái Hoà",
+            tcp_port=5002,
+            udp_port=59999,
+            advertise_ip="192.168.1.9",
+        )
+        pkt = (
+            b'{"magic":"LANCHAT_UDP_V1","event":"presence","peer_id":"khang01",'
+            b'"name":"Minh Khang","tcp_port":5001,"status":"online","lan_ip":"192.168.1.9"}'
+        )
+        # Gói 1 đi qua card ảo 172.16.0.2, gói 2 đi qua Wi-Fi 192.168.1.9, lặp lại 3 chu kỳ
+        for _ in range(3):
+            disc._handle_datagram(pkt, "172.16.0.2")
+            disc._handle_datagram(pkt, "192.168.1.9")
+
+        evs = []
+        while not disc.events.empty():
+            evs.append(disc.events.get_nowait())
+
+        # Chỉ phát đúng 1 sự kiện PEER_ONLINE duy nhất, giữ ổn định IP 192.168.1.9, không phát PEER_UPDATED thừa
+        self.assertEqual(len(evs), 1, evs)
+        self.assertEqual(evs[0].type, DISC_EVENT_PEER_ONLINE)
+        self.assertEqual(disc.get_peer_by_id("khang01").ip, "192.168.1.9")
+
 
 class TestP2PNodeCore(unittest.TestCase):
     def setUp(self) -> None:

@@ -1042,11 +1042,11 @@ class P2PChatGUI:
             selected_idx: Optional[int] = None
             for idx, conv in enumerate(rows):
                 if conv.status == "online" and (conv.discovered or conv.connected):
-                    dot = "🟢"
+                    dot = "●"
                 elif conv.status == "away" and (conv.discovered or conv.connected):
                     dot = "🌙"
                 else:
-                    dot = "⚫"
+                    dot = "○"
                 tcp_mark = "⚡" if conv.connected else "  "
                 unread_badge = f"  [{conv.unread_count} mới]" if conv.unread_count > 0 else ""
                 line = f" {dot}{tcp_mark} {conv.name} ({conv.ip}:{conv.tcp_port}){unread_badge}"
@@ -1128,9 +1128,9 @@ class P2PChatGUI:
             )
         else:
             st_icon = (
-                "🟢 Online"
+                "● Online"
                 if conv.status == "online" and (conv.discovered or conv.connected)
-                else ("🌙 Away" if conv.status == "away" else "⚫ Offline")
+                else ("🌙 Away" if conv.status == "away" else "○ Offline")
             )
             tcp_desc = "Đã nối TCP trực tiếp" if conv.connected else "Đang mở kết nối TCP..."
             self.chat_banner_var.set(
@@ -1480,11 +1480,13 @@ class P2PChatGUI:
 
         if etype == P2P_EVENT_PEER_STATUS:
             self._refresh_peer_sidebar()
-            msg = f"[Trạng thái] {d['name']} chuyển sang '{d['status']}'."
-            self._append_overview_system(msg)
             if self.node.active_peer_key == ev.peer_key:
-                self._append_notice_current_view(msg)
                 self._update_banner_and_composer_state(self._get_active_conversation())
+            if d.get("status_changed"):
+                msg = f"[Trạng thái] {d['name']} chuyển sang '{d['status']}'."
+                self._append_overview_system(msg)
+                if self.node.active_peer_key == ev.peer_key:
+                    self._append_notice_current_view(msg)
             return
 
         if etype == P2P_EVENT_CONNECTED:

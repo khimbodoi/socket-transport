@@ -567,17 +567,20 @@ class P2PNode:
                 continue
 
             peer = ev.peer
+            status_changed = False
             with self._lock:
+                existed = peer.peer_id in self._conversations
                 conv = self._ensure_conversation_unlocked(
                     peer.peer_id, peer.name, peer.ip, peer.tcp_port, peer.status
                 )
+                prev_status = conv.status if existed else None
                 conv.name = peer.name
                 conv.ip = peer.ip
                 conv.tcp_port = peer.tcp_port
-                conv.status = peer.status
 
                 if ev.type == DISC_EVENT_PEER_ONLINE:
                     conv.discovered = True
+                    conv.status = peer.status
                     p2p_type = P2P_EVENT_PEER_DISCOVERED
                 elif ev.type == DISC_EVENT_PEER_OFFLINE:
                     conv.discovered = False
@@ -585,6 +588,8 @@ class P2PNode:
                     p2p_type = P2P_EVENT_PEER_LEFT
                 else:
                     conv.discovered = True
+                    status_changed = prev_status != peer.status
+                    conv.status = peer.status
                     p2p_type = P2P_EVENT_PEER_STATUS
 
             self.events.put(
@@ -597,6 +602,7 @@ class P2PNode:
                         "tcp_port": peer.tcp_port,
                         "status": peer.status if ev.type != DISC_EVENT_PEER_OFFLINE else "offline",
                         "reason": ev.reason,
+                        "status_changed": status_changed,
                     },
                 )
             )
@@ -987,22 +993,28 @@ class P2PNode:
         if mtype == "status_update":
             new_st = msg["status"]
             sess.status = new_st
+            status_changed = False
             with self._lock:
                 conv = self._conversations.get(sess.peer_key)
                 if conv is not None:
+                    status_changed = conv.status != new_st
                     conv.status = new_st
-            self.events.put(
-                P2PEvent(
-                    P2P_EVENT_PEER_STATUS,
-                    peer_key=sess.peer_key,
-                    data={
-                        "name": sess.name,
-                        "ip": sess.ip,
-                        "tcp_port": sess.tcp_port,
-                        "status": new_st,
-                    },
+                else:
+                    status_changed = True
+            if status_changed:
+                self.events.put(
+                    P2PEvent(
+                        P2P_EVENT_PEER_STATUS,
+                        peer_key=sess.peer_key,
+                        data={
+                            "name": sess.name,
+                            "ip": sess.ip,
+                            "tcp_port": sess.tcp_port,
+                            "status": new_st,
+                            "status_changed": True,
+                        },
+                    )
                 )
-            )
             return True
 
         if mtype == "chat":

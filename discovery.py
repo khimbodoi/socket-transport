@@ -182,7 +182,15 @@ class PeerDiscovery:
 
             send_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
             send_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            send_sock.bind(("", 0))
+            bound_local = False
+            if self.local_ip and not self.local_ip.startswith("127.") and self.local_ip != "0.0.0.0":
+                try:
+                    send_sock.bind((self.local_ip, 0))
+                    bound_local = True
+                except OSError:
+                    pass
+            if not bound_local:
+                send_sock.bind(("", 0))
 
             self._recv_sock = recv_sock
             self._send_sock = send_sock
@@ -367,8 +375,34 @@ class PeerDiscovery:
             sender_ip = addr[0]
             self._handle_datagram(raw, sender_ip)
 
+    def _same_subnet24(self, ip_a: str, ip_b: str) -> bool:
+        try:
+            net_a = ipaddress.IPv4Network(f"{ip_a}/24", strict=False)
+            net_b = ipaddress.IPv4Network(f"{ip_b}/24", strict=False)
+            return net_a.network_address == net_b.network_address
+        except ValueError:
+            return False
+
+    def _select_stable_ip(self, existing_ip: Optional[str], candidate_ip: str) -> str:
+        """Giữ ổn định IP trên máy có nhiều card mạng (Wi-Fi + VPN/WSL), ưu tiên cùng dải LAN."""
+        if not existing_ip or existing_ip == candidate_ip:
+            return candidate_ip
+        if existing_ip.startswith("127.") and not candidate_ip.startswith("127."):
+            return candidate_ip
+        if candidate_ip.startswith("127.") and not existing_ip.startswith("127."):
+            return existing_ip
+        if (
+            self.local_ip
+            and not self.local_ip.startswith("127.")
+            and self._same_subnet24(candidate_ip, self.local_ip)
+            and not self._same_subnet24(existing_ip, self.local_ip)
+        ):
+            return candidate_ip
+        # Giữ nguyên IP hiện tại của peer để tránh nhảy qua lại giữa 2 card mạng mỗi nhịp 3s
+        return existing_ip
+
     def _handle_datagram(self, raw: bytes, sender_ip: str) -> None:
-        parsed = self._parse_datagram(raw, sender_ip)
+        parsed = self._parse_datagram(raw, sender_ip, self.local_ip)
         if parsed is None:
             return
 
@@ -390,14 +424,9 @@ class PeerDiscovery:
                         DISC_EVENT_PEER_OFFLINE, existing, reason="bye"
                     )
             else:
-                # Ưu tiên giữ địa chỉ LAN không phải loopback nếu cùng một peer gửi qua cả 2 đường
-                final_ip = resolved_ip
-                if (
-                    existing is not None
-                    and final_ip == "127.0.0.1"
-                    and not existing.ip.startswith("127.")
-                ):
-                    final_ip = existing.ip
+                final_ip = self._select_stable_ip(
+                    existing.ip if existing is not None else None, resolved_ip
+                )
 
                 updated = PeerInfo(
                     peer_id=peer_id,
@@ -413,14 +442,17 @@ class PeerDiscovery:
                     emitted = DiscoveryEvent(
                         DISC_EVENT_PEER_ONLINE, updated, reason="discovered"
                     )
+                elif existing.status != updated.status:
+                    emitted = DiscoveryEvent(
+                        DISC_EVENT_PEER_UPDATED, updated, reason="status"
+                    )
                 elif (
-                    existing.status != updated.status
-                    or existing.name != updated.name
+                    existing.name != updated.name
                     or existing.ip != updated.ip
                     or existing.tcp_port != updated.tcp_port
                 ):
                     emitted = DiscoveryEvent(
-                        DISC_EVENT_PEER_UPDATED, updated, reason="changed"
+                        DISC_EVENT_PEER_UPDATED, updated, reason="metadata"
                     )
 
         if emitted is not None:
@@ -428,7 +460,7 @@ class PeerDiscovery:
 
     @staticmethod
     def _parse_datagram(
-        raw: bytes, sender_ip: str
+        raw: bytes, sender_ip: str, local_lan_ip: str = ""
     ) -> Optional[Tuple[str, str, str, str, int, str]]:
         """Giải mã gói UDP JSON chuẩn hoặc định dạng chuỗi demo 'HELLO|name|port|status'."""
         if not raw or len(raw) > 2048:
@@ -468,10 +500,21 @@ class PeerDiscovery:
             resolved_ip = norm_sender
             if lan_hint == "127.0.0.1":
                 resolved_ip = "127.0.0.1"
-            elif resolved_ip == "127.0.0.1" and lan_hint and not lan_hint.startswith("127."):
+            elif lan_hint and not lan_hint.startswith("127."):
                 try:
                     ipaddress.IPv4Address(lan_hint)
-                    resolved_ip = lan_hint
+                    if resolved_ip == "127.0.0.1":
+                        resolved_ip = lan_hint
+                    elif local_lan_ip and not local_lan_ip.startswith("127."):
+                        # Nếu gói đi vòng qua card ảo (vd 172.16.x.x) nhưng lan_hint cùng dải Wi-Fi/LAN thật thì chọn lan_hint
+                        net_local = ipaddress.IPv4Network(f"{local_lan_ip}/24", strict=False)
+                        net_hint = ipaddress.IPv4Network(f"{lan_hint}/24", strict=False)
+                        net_sender = ipaddress.IPv4Network(f"{resolved_ip}/24", strict=False)
+                        if (
+                            net_hint.network_address == net_local.network_address
+                            and net_sender.network_address != net_local.network_address
+                        ):
+                            resolved_ip = lan_hint
                 except ValueError:
                     pass
 
