@@ -8,6 +8,7 @@ Lịch sử thay đổi theo ngày, bản mới nhất ở trên. Chưa phát h�
 - Đồng bộ bảng lỗi: D02/D04/D05/D06/D08 có ca P1 đạt, D03/D07 và R01/R02 có log/PR; D01/D09/D10/D11 và các follow-up còn mở. Không xóa kết quả audit lịch sử.
 - README thêm trạng thái nghiệm thu, badge Actions và mục đóng góp; thêm CONTRIBUTING, mẫu issue/PR và bảng TRANG_THAI.
 - Thêm workflow Windows/Python 3.13 chạy bộ 47 bài khi PR/push. Kết quả run thật xem ở Actions, không tự ghi CI đạt khi chưa chạy xong.
+- Run CI đầu phát hiện assertion chiều rộng giả định màn hình lớn. Sửa test để kiểm tra màn hình nhỏ (cửa sổ bị giới hạn theo màn hình) và lớn (minsize chứa nội dung); không bỏ ca GUI hoặc đổi runtime.
 - LAN hai máy, Wireshark, báo cáo và demo vẫn ở trạng thái chưa hoàn tất; chủ dự án sẽ làm sau.
 
 ## 2026-11-29 — Sửa P2P R01/R02: đóng chat và thoát không đợi gửi
