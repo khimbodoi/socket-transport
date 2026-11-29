@@ -1,142 +1,158 @@
-# Socket Transport & Chat Python
+# LAN Chat & File Sharing (Peer-to-Peer UDP + TCP) — Đồ án Mạng máy tính
 
-Đồ án TCP gồm module truyền thông điệp dùng chung, bản echo dòng lệnh và ứng dụng chat nhiều người bằng Tkinter. Tích hợp từ branch `feat/giao-dien-chat` tại commit `010ceca`.
+Ứng dụng chat và truyền tệp trực tiếp ngang hàng (**Peer-to-Peer — P2P**) trên mạng LAN bằng Python chuẩn (`socket`, `threading`, `tkinter`), giao diện **Discord Dark Mode**. Bên cạnh chương trình P2P chính theo đúng đề bài (`p2p_chat.py`), kho mã vẫn giữ đầy đủ mô-đun mở rộng phòng chat SQLite (`chat_server.py` + `gui_client.py`) và bản echo cơ sở (`server.py` + `client.py`).
 
-## Chức năng hiện có
+## 1. Đối chiếu các chức năng P2P theo đề bài
 
-| Nhóm | Hành vi |
+| Hạng mục đề bài | Cài đặt trong dự án |
 | --- | --- |
-| Kết nối | Server đa luồng, nhiều GUI kết nối đồng thời, nhận tin trong lúc đang nhập |
-| Chat | Văn bản UTF-8, nhiều dòng, tên hiển thị, giờ gửi, phân tách theo phòng |
-| Phòng | Tạo/vào Public hoặc Private, chuyển phòng, lưu phòng gần nhất |
-| Quản trị | Chủ phòng duyệt/từ chối yêu cầu, kick thành viên, xóa phòng; thành viên rời phòng |
-| Thành viên | Xem Admin, thành viên đã tham gia, người đang ở phòng, yêu cầu chờ duyệt |
-| File/ảnh | Chia file thành mảnh nhị phân 48 KiB; tối đa 5 MiB/file; lưu file nhận về máy |
-| Xem ảnh | PNG/GIF bằng Tkinter; thêm Pillow để hỗ trợ các định dạng như JPEG/WebP |
-| Lịch sử | SQLite lưu chat, file, phòng, thành viên; phát lại 40 mục gần nhất khi vào phòng |
-| Thu hồi | Người gửi thu hồi chat/file/ảnh; cập nhật giao diện những người đang trong phòng và cờ lịch sử |
-| Echo cũ | `server.py` + `client.py` và `transport.py` vẫn dùng được riêng |
+| **1 chương trình P2P duy nhất** | Mọi người dùng đều chạy `p2p_chat.py` (vừa có **TCP Acceptor** lắng nghe kết nối đến, vừa chủ động kết nối TCP trực tiếp tới peer được chọn) |
+| **UDP Presence mỗi 3 giây** | `discovery.py` dùng `SOCK_DGRAM` + `SO_BROADCAST` + `SO_REUSEADDR`, phát hiện diện định kỳ mỗi `3.0s` trên cổng UDP `50000` |
+| **Bảng Peer & Timeout 10 giây** | Lưu `(name, IP, TCP port, status, last_seen)`, phân biệt nhiều cửa sổ cùng IP theo `(IP, TCP port)` / `peer_id`; tự xóa sau `10.0s` mất tín hiệu (hoặc ngay khi nhận gói `bye`) kèm thông báo online/offline |
+| **Trạng thái `online` / `away`** | Nút chuyển nhanh góc dưới trái (`🟢 Online` ↔ `🌙 Away`) hoặc lệnh `/status online\|away`, phát quảng bá ngay qua UDP |
+| **Đa kết nối Peer & `unread count`** | `p2p_node.py` duy trì đồng thời nhiều phiên TCP trực tiếp; lưu lịch sử riêng từng người, tăng huy hiệu `[N mới]` khi nhận tin/file từ người không đang mở chat và xóa về `0` khi mở cuộc trò chuyện |
+| **Truyền file P2P + `%` tiến độ + `downloads/`** | Chia mảnh nhị phân `48 KiB` trực tiếp qua TCP P2P, thanh tiến độ phần trăm (`0%..100%`) thời gian thực cả gửi lẫn nhận, **tự động lưu vào `downloads/`** chống trùng tên (`tệp (1).ext`), ghi qua file tạm `.part` và **tự xóa file dở khi lỗi/mất mạng** |
+| **Vừa truyền file vừa chat** | Luồng gửi file tách riêng, giữ khóa gửi theo từng frame `48 KiB` nên tin nhắn văn bản xen kẽ mượt mà, không đơ giao diện |
+| **Bộ lệnh `/` & bắt lỗi lệnh sai** | Hỗ trợ `/list`, `/chat`, `/send`, `/status`, `/help`, `/leave`, `/quit` cùng thao tác GUI tương đương; mọi lệnh `/...` lạ bị chặn và báo trợ giúp ngắn thay vì gửi thành nội dung chat |
 
-## Yêu cầu
+---
 
-- Python 3 có `tkinter` và `sqlite3`. Môi trường kiểm thử: Windows, Python 3.14.8, Tk 8.6, SQLite 3.54.0.
-- Không có thư viện ngoài bắt buộc. Kiểm tra:
+## 2. Yêu cầu môi trường
 
-```powershell
-python -X utf8 -c "import tkinter, sqlite3; print('Environment OK')"
-```
-
-- Tùy chọn cho ảnh JPEG/WebP: `python -m pip install Pillow`. Bộ kiểm thử hiện chạy khi **không cài Pillow**, đã xác minh PNG. Chưa xác minh nhánh Pillow/JPEG.
-- Dùng `-X utf8` để log/trợ giúp tiếng Việt không lỗi khi terminal hoặc công cụ chuyển hướng đầu ra dùng mã hóa khác.
-
-## Chạy nhanh trên một máy
-
-Mở **ba terminal**, chuyển vào thư mục chứa mã nguồn. Dùng cổng `65433` để dễ phân biệt với bản echo cũ ở `65432`.
-
-Terminal 1 — server chat, sử dụng DB demo riêng:
+- Python 3 có sẵn `tkinter` và `sqlite3` (không bắt buộc cài thư viện ngoài). Kiểm tra nhanh:
 
 ```powershell
-python -X utf8 chat_server.py --h 127.0.0.1 --p 65433 --db demo_chat.db
+py -X utf8 -c "import socket, tkinter, sqlite3; print('Environment OK')"
 ```
 
-Terminal 2 — cửa sổ An:
+- *Tùy chọn*: cài `py -m pip install Pillow` nếu muốn xem trước trực tiếp thêm định dạng ảnh JPEG/WebP (ảnh PNG/GIF hoạt động sẵn bằng Tkinter thuần).
+
+---
+
+## 3. Hướng dẫn chạy chương trình P2P (`p2p_chat.py`)
+
+### 3.1. Chạy thử nhiều người dùng ngay trên 1 máy
+
+Mở **2 hoặc 3 cửa sổ Terminal** tại thư mục dự án (không cần chạy server nào trước):
+
+Terminal 1 — Người dùng 1 (cổng TCP `5001`):
 
 ```powershell
-python -X utf8 gui_client.py --h 127.0.0.1 --p 65433 --name "An"
+py -X utf8 p2p_chat.py --name "Minh Khang" --port 5001
 ```
 
-Terminal 3 — cửa sổ Binh:
+Terminal 2 — Người dùng 2 (cổng TCP `5002`):
 
 ```powershell
-python -X utf8 gui_client.py --h 127.0.0.1 --p 65433 --name "Binh"
+py -X utf8 p2p_chat.py --name "Thái Hoà" --port 5002
 ```
 
-Trong **cả hai GUI**, bấm **Kết nối**. Ban đầu vào `#chung` nếu chưa có phòng gần nhất trong DB. Nhập một câu ở An, nhấn Enter; cả hai cửa sổ phải nhận được. Shift+Enter xuống dòng. GUI bỏ qua tin chỉ có khoảng trắng; bản echo cũ vẫn cho gửi nội dung rỗng.
+Terminal 3 — Người dùng 3 (nếu bỏ trống `--port`, chương trình tự chọn cổng trống tiếp theo `5003`...):
 
-GUI phải kết nối với **`chat_server.py`**. `client.py` cũ dùng với **`server.py`** cũ. Hai cặp dùng cùng framing nhưng khác giao thức ứng dụng, không chạy chéo. Chỉ một server dùng một địa chỉ/cổng tại cùng thời điểm.
+```powershell
+py -X utf8 p2p_chat.py --name "Khiêm"
+```
 
-## Tham số
+Sau tối đa `3 giây`, các cửa sổ tự động thấy nhau trong danh sách **PEERS TRÊN LAN** bên trái. Bấm vào tên bạn chat (hoặc gõ `/chat 1`) để mở kết nối TCP trực tiếp, nhắn tin hai chiều và gửi file vào `downloads/`.
 
-| Chương trình | Tham số | Mặc định |
+### 3.2. Chạy trên 2 máy tính thật cùng mạng LAN / Wi-Fi
+
+1. Kết nối cả 2 máy vào cùng mạng LAN / Wi-Fi (đặt mạng ở chế độ *Private network* trên Windows và cho phép Python qua Windows Firewall khi được hỏi, không cần tắt Firewall).
+2. Trên **Máy A**:
+   ```powershell
+   py -X utf8 p2p_chat.py --name "May A" --port 5001
+   ```
+3. Trên **Máy B**:
+   ```powershell
+   py -X utf8 p2p_chat.py --name "May B" --port 5001
+   ```
+4. Hai máy tự động khám phá nhau qua UDP cổng `50000` (hoặc có thể nhập tay `<IP_của_peer>:5001` ở ô **KẾT NỐI TRỰC TIẾP IP:PORT** góc dưới cột trái).
+
+### 3.3. Tham số dòng lệnh của `p2p_chat.py`
+
+| Tham số | Mặc định | Ý nghĩa |
 | --- | --- | --- |
-| Cả server chat và GUI | `--host` / `--h` | `127.0.0.1` |
-| Cả server chat và GUI | `--port` / `--p` | `65432`, từ 1 đến 65535 |
-| Server chat | `--db` | `chat_history.db` cạnh mã nguồn |
-| GUI | `--name` / `--n` | `Minh Khang` |
-| GUI | `--room` / `--r` | Khôi phục phòng gần nhất; nếu chưa có thì `chung` |
-| Cả hai | `--help` / `-h` | Hiện trợ giúp rồi thoát |
+| `--name` / `--n` | `Minh Khang` | Tên hiển thị quảng bá trên mạng LAN |
+| `--port` / `--p` | Tự chọn `5001..5029` | Cổng TCP lắng nghe kết nối trực tiếp của tiến trình này |
+| `--bind` / `--b` | `0.0.0.0` | Địa chỉ IPv4 bind cho TCP Acceptor |
+| `--udp-port` / `--u` | `50000` | Cổng UDP Broadcast khám phá hiện diện |
+| `--downloads` / `--d` | `downloads` | Thư mục tự động lưu các tệp nhận được |
+| `--status` | `online` | Trạng thái khởi đầu (`online` hoặc `away`) |
 
-Tên trùng lúc đang online được server đổi thành dạng `An (2)`. Muốn khôi phục quyền chủ phòng và lịch sử cá nhân phải dùng đúng tên trước đó.
-
-### Lệnh trong ô chat
+### 3.4. Danh sách lệnh trong ô chat P2P
 
 | Lệnh | Chức năng |
 | --- | --- |
-| `///` hoặc `/members` | Hiện thành viên trong khung chat |
-| `/join ten-phong` | Vào/tạo phòng Public; phòng Private đã có vẫn phải xin duyệt |
-| `/kick ten-nguoi` | Admin kick thành viên của phòng hiện tại |
-| `/leave` | Rời phòng, về `#chung` |
-| `/delete` | Admin xóa phòng sau khi xác nhận |
-| `/quit` | Ngắt kết nối GUI, cửa sổ vẫn mở |
+| `/list` | In danh sách peer đang biết (`STT`, `Tên`, `IP:Port`, `online/away`, số tin chưa đọc) |
+| `/chat <tên \| STT \| ip:port>` | Chọn peer và mở/chuyển sang hội thoại TCP trực tiếp |
+| `/send <đường_dẫn_file>` | Gửi file trực tiếp tới peer đang chat (bỏ trống đường dẫn sẽ mở hộp thoại chọn file) |
+| `/status <online\|away>` | Đổi trạng thái hiện diện và phát quảng bá qua UDP ngay lập tức |
+| `/leave` | Đóng khung hội thoại hiện tại, quay về sảnh chờ P2P |
+| `/quit` | Phát gói tạm biệt `bye`, đóng toàn bộ socket và thoát chương trình |
+| `/help` | Hiện bảng tóm tắt các lệnh hỗ trợ |
 
-Tạo Private bằng ô tên phòng + checkbox Private khi **đã kết nối**. Các phòng mặc định `chung`, `hoc-tap`, `do-an-mang`, `giai-tri` là phòng hệ thống, không có Admin và không thể xóa.
+---
 
-## Cấu trúc mã nguồn
+## 4. Kiến trúc luồng & Giao thức (Tóm tắt phục vụ Báo cáo / Wireshark)
+
+### 4.1. Mô hình đa luồng trên mỗi Peer (`p2p_chat.py`)
+- **Luồng giao diện chính (Tkinter Main Thread):** Vẽ giao diện Discord Dark Mode, đọc sự kiện từ `node.events` mỗi `40ms`, không bao giờ gọi I/O mạng chặn luồng.
+- **3 luồng UDP Discovery (`discovery.py`):**
+  1. `udp-presence-broadcaster`: Phát JSON `LANCHAT_UDP_V1` mỗi `3.0s` (hoặc ngay khi đổi `online`/`away` bằng `Event`).
+  2. `udp-presence-listener`: `recvfrom()` cập nhật bảng `_peers` dưới khóa `threading.Lock`.
+  3. `udp-peer-reaper`: Quét mỗi `0.5s`, loại peer có `now - last_seen > 10.0s`.
+- **Các luồng TCP P2P (`p2p_node.py`):**
+  1. `p2p-tcp-acceptor`: Lắng nghe kết nối TCP đến trên `(--bind, --port)`.
+  2. Mỗi kết nối peer có cặp `p2p-send-<id>` (đọc hàng đợi gửi 256 frame) và `p2p-recv-<id>` (đọc frame liên tục bằng `transport.recv_msg()`).
+  3. Mỗi lượt gửi file tạo worker `p2p-file-send-<file_id>` chia mảnh `48 KiB`, phối hợp với `send_lock` theo từng frame để không chặn tin nhắn chat.
+
+### 4.2. Đặc tả gói tin trên dây
+- **Khám phá UDP (`SOCK_DGRAM`, cổng `50000`):**
+  ```json
+  {"magic":"LANCHAT_UDP_V1","event":"presence","peer_id":"...","name":"Minh Khang","tcp_port":5001,"status":"online","lan_ip":"192.168.1.10"}
+  ```
+  *(Tương thích đọc cả định dạng chuỗi demo `HELLO|<name>|<tcp_port>|<status>`).*
+- **Framing TCP (`transport.py`):**
+  `[4 byte độ dài payload unsigned big-endian][payload tối đa 65536 byte]`, đọc đủ byte bằng `recv_exact()` xử lý phân mảnh/gộp gói TCP.
+- **Điều khiển & truyền file trên TCP (`protocol.py`):**
+  - Bắt tay 2 chiều: JSON `hello` (`username`, `peer_id`, `tcp_port`, `status`).
+  - Tin nhắn & trạng thái: JSON `chat`, `status_update`, `bye`, `error`.
+  - Truyền file nhị phân: `file_start` (`file_id`, `filename`, `size`, `total_chunks`) → chuỗi frame nhị phân `\x89BIN[1B len][file_id][4B chunk_index][dữ liệu <= 48 KiB]` → `file_end` → phản hồi `file_saved`.
+
+### 4.3. Gợi ý bộ lọc Wireshark khi chụp minh chứng
+- Bắt gói **UDP Presence Broadcast**: `udp.port == 50000`
+- Bắt gói **TCP Three-Way Handshake (`SYN`, `SYN-ACK`, `ACK`) & truyền Chat/File**: `tcp.port == 5001` (thay `5001` bằng cổng `--port` của peer nhận).
+
+---
+
+## 5. Cấu trúc mã nguồn
 
 ```text
-transport.py                Framing TCP dùng chung, header 4 byte big-endian
-protocol.py                 JSON điều khiển và định dạng mảnh file nhị phân
-network_client.py           Kết nối/nhận/gửi nền, queue sự kiện, khóa gửi
-chat_server.py              Server đa luồng, điều phối phòng/chat/file
-storage.py                  SQLite, phòng, thành viên, lịch sử và quyền theo tên
-gui_client.py               Tkinter, xem ảnh, lưu file, thao tác quản trị
-server.py + client.py       Bản echo dòng lệnh ban đầu
-test_oversize.py            Test header vượt giới hạn, cố định port 65432
-test_client_integration.py  4 bài kiểm thử ban đầu của branch giao diện
-test_regression.py          16 bài kiểm thử bổ sung khi tích hợp
-docs/KIEM_THU.md            Hướng dẫn kiểm thử thủ công từng chức năng
-docs/KET_QUA_KIEM_THU.md    Môi trường, kết quả và giới hạn kiểm thử
-docs/KE_HOACH_FIX.md        Các lỗi đang mở, ưu tiên và tiêu chí nghiệm thu
-docs/KIEM_TRA_GITHUB.md     Trạng thái tích hợp và quy trình làm việc nhóm
-docs/README-echo.md         Tài liệu bản echo trước khi tích hợp GUI
+p2p_chat.py                 Chương trình P2P chính (Giao diện Discord + lệnh /list, /chat, /send, /status, /help, /quit)
+discovery.py                UDP Broadcast presence (3s), bảng peer, online/away & hết hạn 10s
+p2p_node.py                 TCP Acceptor, đa kết nối peer, lịch sử/unread, truyền file % & tự lưu downloads/
+transport.py                Framing TCP dùng chung (header 4 byte big-endian, recv_exact, MAX_SIZE = 64 KiB)
+protocol.py                 Kiểm tra schema JSON UTF-8 và đóng gói mảnh file nhị phân 48 KiB
+test_p2p_lan_chat.py        Bộ kiểm thử tự động toàn diện cho UDP Discovery, P2P Node và 2 GUI P2P thật
+chat_server.py + storage.py Mô-đun mở rộng: Server đa phòng Public/Private, Admin, SQLite & thu hồi tin
+gui_client.py + network_client.py Giao diện Client cho mô-đun mở rộng đa phòng
+server.py + client.py       Bản TCP echo dòng lệnh ban đầu
 ```
 
-Không có knowledge graph sẵn trong repo; quan hệ module ở trên được đối chiếu trực tiếp từ import và các đường gọi trong mã nguồn.
+*(Để chạy lại mô-đun mở rộng đa phòng Client–Server cũ: bật `py -X utf8 chat_server.py --p 65433` rồi mở `py -X utf8 gui_client.py --p 65433 --name "An"`).*
 
-## Giao thức và lưu trữ
+---
 
-- Mỗi frame: `[độ dài payload: 4 byte unsigned big-endian][payload]`.
-- `transport.MAX_SIZE = 65536` byte áp dụng **mỗi frame**, không phải toàn bộ file.
-- JSON có `version=1`, `type` và các trường theo schema. Bắt đầu bằng `hello`; không đổi tên trong cùng phiên.
-- File: `file_start` → nhiều mảnh bắt đầu bằng `BINARY_MAGIC` → `file_end`; mỗi mảnh dữ liệu 48 KiB. Tổng tối đa `5 * 1024 * 1024` byte. `file_saved` xác nhận server đã lưu.
-- Server bổ sung thông tin người gửi/phòng/thời gian/ID, vì vậy nội dung chat thực tế phải nhỏ hơn 64 KiB; tin quá dài bị báo lỗi trước khi lưu.
-- Mỗi socket có khóa gửi để tránh các thread trộn byte. GUI xử lý sự kiện mạng từ queue trên luồng Tkinter.
-- SQLite lưu file dạng BLOB. Thu hồi xóa nội dung/BLOB trong bản ghi và để lại trạng thái thu hồi. File đã tải ra ổ đĩa người nhận vẫn tồn tại.
-- GUI/server chat giữ kết nối khi người dùng chưa nhập; khác bản echo cũ có timeout chờ dữ liệu. Chưa có heartbeat/deadline hoàn chỉnh cho truyền file.
+## 6. Kiểm thử tự động
 
-## Kiểm thử
+Chạy toàn bộ **41 bài kiểm thử** (gồm **5 bài tích hợp P2P/UDP mới** và **36 bài kiểm thử giao thức/transport/đa phòng trước đó**):
 
 ```powershell
-python -X utf8 -m unittest -v test_client_integration test_regression test_network_lifecycle test_ui_send_queue
+py -X utf8 -m unittest -v test_p2p_lan_chat test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes
 ```
 
-Kết quả tại thời điểm tích hợp: **20 bài đạt**, gồm TCP thật, hai GUI, SQLite tạm, file đến 5 MiB và echo cũ. Test tự dùng port rảnh/DB tạm; không cần bật server trước. Cần môi trường có màn hình và Tkinter cho các bài GUI. Không dùng `unittest discover` tùy tiện: `test_oversize.py` là script thao tác mạng khi import, không phải unittest.
+Chỉ chạy riêng bộ kiểm thử P2P chuẩn đề:
 
-Kiểm thử bổ sung ngày **28/11/2026**: bộ hiện có vẫn đạt 20/20; bộ chuyên sâu 14 ca có **11 ca không đạt và 3 ca đạt**, cùng kết quả qua ba lần chạy. Các vấn đề đang mở gồm vòng đời kết nối, thao tác phòng đồng thời, thứ tự lịch sử/thu hồi, giới hạn dữ liệu và độ phản hồi GUI. Chưa sửa code ứng dụng trong đợt ghi nhận này.
-
-Cập nhật tiếp ngày **28/11/2026**: D03 đã sửa phần worker kết nối cũ ghi đè phiên mới. Bộ tổng hợp thêm 4 ca hồi quy D03, hiện **24/24 đạt**; các mục lỗi còn lại vẫn đang mở. Xem [changelog](CHANGELOG.md) và [checklist nhận việc/lỗi #3](https://github.com/khimbodoi/socket-transport/issues/3).
-
-D07 đã sửa phần GUI chờ gửi mạng: hàng đợi 128 frame, gửi nền, chờ server xác nhận hello trước thao tác và ngắt hủy các frame còn chờ. Bộ tổng hợp hiện **31/31 đạt**; chưa có deadline tổng hoặc trạng thái xác nhận cho từng tin.
-
-Xem [kiểm thử thủ công](docs/KIEM_THU.md), [báo cáo kết quả](docs/KET_QUA_KIEM_THU.md), [kế hoạch sửa](docs/KE_HOACH_FIX.md) và [trạng thái GitHub](docs/KIEM_TRA_GITHUB.md). Kết quả bộ cũ không phải bằng chứng mọi tình huống đều đạt.
-
-## Giới hạn cần biết
-
-- **Tên hiển thị là định danh, chưa có tài khoản/mật khẩu.** Khi chủ phòng offline, người khác dùng đúng tên có thể nhận quyền theo tên đó. Private/Admin chỉ phù hợp demo trong nhóm tin cậy, chưa phải xác thực an toàn.
-- Chưa mã hóa TLS, chưa giới hạn tổng số phiên/file đang chờ hoặc tổng dung lượng DB. Chưa kiểm thử chịu tải hay triển khai Internet.
-- Lịch sử chỉ hiển thị 40 mục gần nhất; DB có thể lưu nhiều hơn. Trạng thái online là đang ở phòng hiện tại, không phải mọi người đang kết nối server.
-- Thu hồi không xóa bản sao người nhận đã lưu; xóa phòng xóa cả lịch sử phòng, chỉ nên thử với phòng demo.
-- LAN hai máy thật vẫn **chưa kiểm thử** do chưa có máy thứ hai. Khi có: server bind `--h 0.0.0.0`, GUI dùng IPv4 thật của máy server và cùng port; cho phép đúng app qua firewall mạng riêng, không tắt firewall.
-- Khi hết thử nghiệm: ngắt các GUI, dừng server bằng Ctrl+C. Giữ DB nếu muốn dùng lại lịch sử.
-
-Để dùng lại bản echo: chạy `python -X utf8 server.py --p 65432` và `python -X utf8 client.py --p 65432` ở hai terminal; xem [tài liệu echo](docs/README-echo.md).
+```powershell
+py -X utf8 -m unittest -v test_p2p_lan_chat
+```

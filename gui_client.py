@@ -15,6 +15,7 @@ import argparse
 import ctypes
 from dataclasses import dataclass, field
 from datetime import datetime
+import gc
 import io
 import json
 import os
@@ -2133,6 +2134,7 @@ class ChatClientGUI:
         self._msg_widget_refs.clear()
         self._widget_refs.clear()
         self.root.destroy()
+        gc.collect()
 
 
 def main(argv=None) -> None:

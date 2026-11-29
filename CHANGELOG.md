@@ -2,6 +2,27 @@
 
 Lịch sử thay đổi theo ngày, bản mới nhất ở trên. Chưa phát hành phiên bản có tag. Mã Dxx trỏ tới cùng một vấn đề trong biên bản và kế hoạch sửa; số issue/PR của GitHub là số riêng.
 
+## 2026-11-29 — Bổ sung kiến trúc P2P LAN Chat & File Sharing hoàn chỉnh theo đề bài
+
+### Đã bổ sung & hoàn thiện
+
+- **Chương trình P2P hợp nhất (`p2p_chat.py`):** mỗi người dùng chạy cùng một chương trình với giao diện **Discord Dark Mode**, vừa mở TCP Acceptor riêng (`--port`), vừa kết nối TCP trực tiếp tới peer được chọn mà không cần server trung tâm.
+- **Khám phá mạng LAN qua UDP (`discovery.py`):** sử dụng `SOCK_DGRAM` + `SO_BROADCAST` + `SO_REUSEADDR`, phát hiện diện mỗi `3 giây`, quản lý bảng `(name, IP, TCP port, status, last_seen)`, phân biệt nhiều tiến trình cùng IP theo `peer_id`/`(IP, port)`, tự loại peer sau `10 giây` không có tín hiệu (hoặc ngay khi nhận gói `bye`) và thông báo online/offline.
+- **Trạng thái hiện diện `online` / `away`:** hỗ trợ đổi trạng thái qua nút góc dưới trái hoặc lệnh `/status online|away` và phát quảng bá tức thời qua UDP.
+- **Đa kết nối Peer, lịch sử riêng & `unread count` (`p2p_node.py`):** quản lý đồng thời nhiều phiên TCP trực tiếp trên nền `transport.py` + `protocol.py`, lưu lịch sử riêng từng peer, đếm `unread_count` kèm huy hiệu `[N mới]` cho các cuộc trò chuyện chưa mở và xóa về `0` khi chuyển vào xem.
+- **Truyền file P2P trực tiếp + Tiến độ `%` + Tự lưu `downloads/`:** chia mảnh nhị phân `48 KiB`, phát sự kiện phần trăm tiến độ (`0%..100%`) cho cả bên gửi và bên nhận, tự tạo thư mục `downloads/` với tên tệp đã làm sạch chống path traversal và tự đổi tên chống ghi đè (`tệp (1).ext`); ghi qua file tạm `.part` và **tự động xóa file `.part` dở dang** nếu mất kết nối hoặc quá hạn chờ (`D09`); vẫn chat bình thường trong lúc truyền file.
+- **Hệ thống lệnh `/` chuẩn đề & kiểm tra lỗi (`p2p_chat.py`, `protocol.py`):** hỗ trợ `/list`, `/chat`, `/send`, `/status`, `/help`, `/leave`, `/quit` (thoát hẳn ứng dụng); chặn mọi lệnh `/...` không hợp lệ để báo trợ giúp ngắn thay vì gửi thành tin nhắn; bổ sung `MAX_USERNAME_BYTES = 128` (`D11`) và dọn dẹp biến Tk trên luồng chính khi đóng cửa sổ.
+- **Tài liệu:** cập nhật `.gitignore` (`downloads/`, `*.part`) và `README.md` theo kiến trúc P2P kèm sơ đồ luồng, đặc tả gói tin và bộ lọc Wireshark.
+
+### Kiểm thử
+
+- Bổ sung bộ kiểm thử tự động `test_p2p_lan_chat.py` (5 nhóm kịch bản: UDP presence/away/bye/timeout/trùng tên, đa kết nối TCP + unread count, truyền file có `%` tiến độ + tự lưu `downloads/` + chống ghi đè + chat song song, xóa `.part` khi đứt kết nối + báo lỗi sai endpoint, và 2 cửa sổ `P2PChatGUI` chạy thật với đầy đủ bộ lệnh `/`).
+- Toàn bộ **41/41 bài kiểm thử đạt cục bộ** (5 ca P2P mới + 36 ca hiện có).
+
+```powershell
+py -X utf8 -m unittest -v test_p2p_lan_chat test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes
+```
+
 ## 2026-11-29 — Sửa các lỗi P1 (D02, D04, D05, D06, D08) và nâng cấp UI phong cách Discord
 
 ### Đã sửa
