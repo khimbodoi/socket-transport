@@ -1,0 +1,23 @@
+name: Công việc nhóm
+description: Nhận một việc có phạm vi, tiêu chí hoàn thành và bằng chứng rõ ràng.
+title: "[Task] "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Mục tiêu và phạm vi
+      description: Nêu yêu cầu đề hoặc mã lỗi liên quan; tránh gộp nhiều việc không liên quan.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Tiêu chí hoàn thành
+      description: Checklist hành vi/test/tài liệu cần đạt; ghi rõ ai nhận sau khi nhóm thống nhất.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Bằng chứng và PR
+      description: Điền log, ảnh, commit và PR khi thực hiện; giữ mục chưa làm ở trạng thái mở.

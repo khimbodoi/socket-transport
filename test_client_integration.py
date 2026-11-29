@@ -17,6 +17,7 @@ import tempfile
 import threading
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 
 from chat_server import ChatRoomServer
 from gui_client import ChatClientGUI, measure_chat_bytes, parse_args, valid_port
@@ -385,8 +386,20 @@ class TestProtocolAndGUIControls(unittest.TestCase):
         try:
             gui = ChatClientGUI(root, initial_name="Minh Khang")
             root.update_idletasks()
-            min_w, _ = root.minsize()
-            self.assertGreaterEqual(min_w, root.winfo_reqwidth())
+            # The window deliberately caps its minimum size on small displays.
+            # Check both cases instead of assuming the runner has a wide screen.
+            req_w = root.winfo_reqwidth()
+            for screen_w in (800, max(2048, req_w * 2)):
+                with self.subTest(screen_width=screen_w), patch.object(
+                    root, "winfo_screenwidth", return_value=screen_w
+                ):
+                    gui._apply_dpi_safe_geometry()
+                    min_w, _ = root.minsize()
+                    self.assertGreater(min_w, 0)
+                    self.assertLessEqual(min_w, screen_w)
+                    if req_w <= screen_w * 0.92:
+                        self.assertGreaterEqual(min_w, req_w)
+            gui._apply_dpi_safe_geometry()
 
             # Nhận thông báo xin vào phòng Private kèm nút Duyệt / Từ chối
             gui._handle_network_event(

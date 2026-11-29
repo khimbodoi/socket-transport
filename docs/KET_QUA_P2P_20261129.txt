@@ -1,0 +1,32 @@
+BIÊN BẢN SỬA LỖI P2P R01/R02 — 29/11/2026
+
+Phạm vi: branch fix/p1-and-discord-ui; runtime trước sửa a917711.
+R01: ĐÃ SỬA — /leave đóng TCP với peer hiện tại, peer bên kia nhận EOF; chọn /chat lại và gửi được. Lịch sử không bị xóa.
+R02: ĐÃ SỬA — disconnect/stop không chờ khóa gửi TCP bye. Đóng socket trước để ngắt I/O; GUI đóng ngay và dọn mạng ở một worker nền không phải daemon. Worker không gọi Tk. on_close lặp không khởi tạo cleanup trùng.
+R03 (tài liệu): ĐÃ CẬP NHẬT — README ghi đúng số test hiện tại.
+
+KIỂM THỬ
+5 bài mới trong test_p2p_shutdown.py không đạt trên bản gốc a917711 và đạt sau sửa. Tổng hợp 47/47 đạt, gồm 6 bài P2P/UDP, 5 shutdown, 36 bài trước đó.
+1. /leave đóng cả hai đầu và kết nối/chat lại.
+2. disconnect không chờ khóa file (giữ khóa 600 ms để tạo thứ tự cố định).
+3. stop không chờ khóa file.
+4. /quit đóng GUI trong khi cleanup mô phỏng mất 600 ms; gọi đóng lặp không tạo worker trùng.
+5. Một send đang chạy giữ khóa được hủy bằng cờ/session/socket-close. I/O bị chậm được mô phỏng bằng Event để không phụ thuộc bộ đệm Windows; đây không phải benchmark mạng thật.
+Các test TCP/GUI/UDP còn lại chạy loopback thật và thư mục tải tạm, không dùng dữ liệu người dùng.
+
+Lệnh:
+python -X utf8 -m unittest -v test_p2p_lan_chat test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes test_p2p_shutdown
+
+Bằng chứng: docs/kiem-thu/p2p-shutdown-before-20261129.txt; p2p-shutdown-after-20261129.txt; p2p-full-20261129.txt.
+
+CHÍNH SÁCH ĐÓNG
+Người dùng ngắt thì tin/file đang chờ có thể bị hủy. Không chờ gửi hết hoặc tự retry sau khi ngắt. Phía nhận dùng EOF để kết thúc phiên và dọn .part. UDP bye là thông báo bổ sung; mất gói vẫn có timeout discovery.
+Cửa sổ đóng không có nghĩa cleanup nền đã hoàn tất trong cùng thời điểm; tiến trình có thể còn chạy ngắn để dọn tài nguyên. Kiểm thử join worker xác nhận nó hoàn tất.
+
+CÒN CHỜ
+- LAN hai máy thật: CHƯA THỬ; chủ dự án làm sau theo yêu cầu.
+- Báo cáo nộp 5–10 trang, ảnh Wireshark UDP/TCP handshake, demo 10 phút: chưa có đủ bằng chứng để chốt hoàn thành.
+- Xác nhận từng file đã lưu ở peer bằng file_saved và lựa chọn NIC/subnet trên mạng thật: giữ giới hạn của review trước, không tự coi đã sửa trong đợt này.
+- Tracker D01–D11 là các vấn đề của mô-đun đa phòng cũ; không tự suy luận tất cả đều áp dụng hoặc đã đóng trong P2P.
+
+Không thay đổi main trong đợt này; bản sửa được tích hợp vào branch P2P fix/p1-and-discord-ui. Chủ dự án đã ủy quyền Codex sửa, kiểm thử và cập nhật trạng thái.

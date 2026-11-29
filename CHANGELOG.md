@@ -2,6 +2,70 @@
 
 Lịch sử thay đổi theo ngày, bản mới nhất ở trên. Chưa phát hành phiên bản có tag. Mã Dxx trỏ tới cùng một vấn đề trong biên bản và kế hoạch sửa; số issue/PR của GitHub là số riêng.
 
+## 2026-11-29 — Tích hợp vào main và hoàn thiện trang dự án
+
+- Tích hợp P2P/UDP, UI và các sửa P1/R01/R02 qua PR; giữ nguyên lịch sử đóng góp.
+- Đồng bộ bảng lỗi: D02/D04/D05/D06/D08 có ca P1 đạt, D03/D07 và R01/R02 có log/PR; D01/D09/D10/D11 và các follow-up còn mở. Không xóa kết quả audit lịch sử.
+- README thêm trạng thái nghiệm thu, badge Actions và mục đóng góp; thêm CONTRIBUTING, mẫu issue/PR và bảng TRANG_THAI.
+- Thêm workflow Windows/Python 3.13 chạy bộ 47 bài khi PR/push. Kết quả run thật xem ở Actions, không tự ghi CI đạt khi chưa chạy xong.
+- Run CI đầu phát hiện assertion chiều rộng giả định màn hình lớn. Sửa test để kiểm tra màn hình nhỏ (cửa sổ bị giới hạn theo màn hình) và lớn (minsize chứa nội dung); không bỏ ca GUI hoặc đổi runtime.
+- LAN hai máy, Wireshark, báo cáo và demo vẫn ở trạng thái chưa hoàn tất; chủ dự án sẽ làm sau.
+
+## 2026-11-29 — Sửa P2P R01/R02: đóng chat và thoát không đợi gửi
+
+- **R01:** `/leave` nay gọi `disconnect_peer()` cho peer đang mở, xóa tin đang chờ reconnect của hội thoại đó rồi về sảnh. TCP đóng ở cả hai đầu; `/chat` lại hoạt động. Không xóa lịch sử đã có.
+- **R02:** bỏ gửi TCP `bye` đồng bộ dưới `send_lock` trong `disconnect_peer()` và `stop()`. Teardown đặt cờ đóng và đóng socket trước khi dọn file để hủy I/O đang chạy. Peer nhận EOF; UDP vẫn có thông báo tạm biệt khi dừng discovery.
+- `on_close()` tạo đúng một worker cleanup không phải daemon; các bước vẽ/xóa widget vẫn trên Tk. Cửa sổ đóng ngay, cleanup mạng/đợi thread tiếp tục ở nền. Đóng lặp không tạo worker trùng.
+- Thêm 5 bài `test_p2p_shutdown.py`: leave/EOF/reconnect, disconnect và stop khi khóa bận, GUI đóng khi cleanup chậm, và hủy send đang chạy (mô phỏng I/O bằng Event, không dựa kích thước buffer OS).
+- Cùng 5 bài không đạt trên runtime cũ `a917711`, đạt trên bản sửa; tổng hợp **47/47 đạt cục bộ**. [Log trước](docs/kiem-thu/p2p-shutdown-before-20261129.txt), [log sau](docs/kiem-thu/p2p-shutdown-after-20261129.txt), [log tổng hợp](docs/kiem-thu/p2p-full-20261129.txt).
+- Cập nhật README từ 41/5 bài thành 47 tổng, 6 P2P + 5 shutdown + 36 cũ. [Biên bản TXT](docs/KET_QUA_P2P_20261129.txt), [issue #6](https://github.com/khimbodoi/socket-transport/issues/6).
+- **Kiểm thử LAN hai máy để chủ dự án làm sau, trạng thái chưa thử.** Không tuyên bố đã hoàn tất báo cáo/Wireshark hoặc mọi ca biên.
+
+## 2026-11-29 — Bổ sung kiến trúc P2P LAN Chat & File Sharing hoàn chỉnh theo đề bài
+
+### Đã bổ sung & hoàn thiện
+
+- **Chương trình P2P hợp nhất (`p2p_chat.py`):** mỗi người dùng chạy cùng một chương trình với giao diện **Discord Dark Mode**, vừa mở TCP Acceptor riêng (`--port`), vừa kết nối TCP trực tiếp tới peer được chọn mà không cần server trung tâm.
+- **Khám phá mạng LAN qua UDP (`discovery.py`):** sử dụng `SOCK_DGRAM` + `SO_BROADCAST` + `SO_REUSEADDR`, phát hiện diện mỗi `3 giây`, quản lý bảng `(name, IP, TCP port, status, last_seen)`, phân biệt nhiều tiến trình cùng IP theo `peer_id`/`(IP, port)`, tự loại peer sau `10 giây` không có tín hiệu (hoặc ngay khi nhận gói `bye`) và thông báo online/offline.
+- **Trạng thái hiện diện `online` / `away`:** hỗ trợ đổi trạng thái qua nút góc dưới trái hoặc lệnh `/status online|away` và phát quảng bá tức thời qua UDP.
+- **Đa kết nối Peer, lịch sử riêng & `unread count` (`p2p_node.py`):** quản lý đồng thời nhiều phiên TCP trực tiếp trên nền `transport.py` + `protocol.py`, lưu lịch sử riêng từng peer, đếm `unread_count` kèm huy hiệu `[N mới]` cho các cuộc trò chuyện chưa mở và xóa về `0` khi chuyển vào xem.
+- **Truyền file P2P trực tiếp + Tiến độ `%` + Tự lưu `downloads/`:** chia mảnh nhị phân `48 KiB`, phát sự kiện phần trăm tiến độ (`0%..100%`) cho cả bên gửi và bên nhận, tự tạo thư mục `downloads/` với tên tệp đã làm sạch chống path traversal và tự đổi tên chống ghi đè (`tệp (1).ext`); ghi qua file tạm `.part` và **tự động xóa file `.part` dở dang** nếu mất kết nối hoặc quá hạn chờ (`D09`); vẫn chat bình thường trong lúc truyền file.
+- **Hệ thống lệnh `/` chuẩn đề & kiểm tra lỗi (`p2p_chat.py`, `protocol.py`):** hỗ trợ `/list`, `/chat`, `/send`, `/status`, `/help`, `/leave`, `/quit` (thoát hẳn ứng dụng); chặn mọi lệnh `/...` không hợp lệ để báo trợ giúp ngắn thay vì gửi thành tin nhắn; bổ sung `MAX_USERNAME_BYTES = 128` (`D11`) và dọn dẹp biến Tk trên luồng chính khi đóng cửa sổ.
+- **Tài liệu:** cập nhật `.gitignore` (`downloads/`, `*.part`) và `README.md` theo kiến trúc P2P kèm sơ đồ luồng, đặc tả gói tin và bộ lọc Wireshark.
+
+### Kiểm thử
+
+- Bổ sung bộ kiểm thử tự động `test_p2p_lan_chat.py` (5 nhóm kịch bản: UDP presence/away/bye/timeout/trùng tên, đa kết nối TCP + unread count, truyền file có `%` tiến độ + tự lưu `downloads/` + chống ghi đè + chat song song, xóa `.part` khi đứt kết nối + báo lỗi sai endpoint, và 2 cửa sổ `P2PChatGUI` chạy thật với đầy đủ bộ lệnh `/`).
+- Toàn bộ **41/41 bài kiểm thử đạt cục bộ** (5 ca P2P mới + 36 ca hiện có).
+
+```powershell
+py -X utf8 -m unittest -v test_p2p_lan_chat test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes
+```
+
+## 2026-11-29 — Sửa các lỗi P1 (D02, D04, D05, D06, D08) và nâng cấp UI phong cách Discord
+
+### Đã sửa
+
+- **D02 (đăng nhập đồng thời trùng tên):** gộp bước kiểm tra tên trùng và đánh dấu phiên `welcomed = True` vào cùng vùng khóa `_lock` trong `_register_username()` của `chat_server.py`.
+- **D04 & D05 (tính nhất quán phòng khi kick/xóa phòng):** bỏ gọi `ensure_room()` trong `save_chat()` và `save_file()`; bổ sung `save_chat_if_allowed()` và `save_file_if_allowed()` kiểm tra tồn tại phòng, đúng phiên bản `rooms.id` (`expected_room_id`), không bị ban và còn là thành viên ngay trong cùng transaction SQLite; dọn `incoming_files` của phòng cũ khi bị kick/rời/xóa phòng.
+- **D06 (thu hồi đến trước lịch sử phát lại):** GUI lưu tập `_recalled_ids` kể cả khi chưa có widget nên gói chat/file/ảnh lịch sử đến muộn chỉ hiển thị trạng thái đã thu hồi; phía server kiểm tra lại `is_message_recalled()` trong quá trình phát lại lịch sử.
+- **D08 (ngân sách metadata file & phát lại lịch sử):** giới hạn `MAX_FILENAME_BYTES = 255` byte UTF-8 trong `protocol.py`, kiểm tra kích thước phản hồi mở rộng `file_start`/`file_saved` trước khi nhận/lưu, và bọc từng mục trong `_replay_room_history()` để bỏ qua bản ghi cũ lỗi thay vì ngắt cả phiên.
+- **Giao diện Discord Dark Mode (`gui_client.py`):** thiết kế lại giao diện tối theo phong cách Discord (Server Rail bên trái, Sidebar kênh văn bản, thẻ trạng thái người dùng kèm avatar góc dưới trái, khung chat tối `#313338`, nút Blurple `#5865F2`, hộp thoại thành viên tối màu) và giữ nguyên toàn bộ cơ chế hàng đợi gửi nền D07.
+
+### Kiểm thử
+
+- Bổ sung 5 ca hồi quy P1 trong `test_p1_fixes.py` (D02 8 client đồng thời, D04 kick tranh chấp lưu file, D05 chat/file sau xóa phòng Private, D06 recall trước lịch sử chat/PNG, D08 giới hạn tên file và bỏ qua bản ghi lịch sử lỗi).
+- Toàn bộ **36/36 ca đạt cục bộ** (`test_client_integration`, `test_regression`, `test_network_lifecycle`, `test_ui_send_queue`, `test_p1_fixes`).
+
+```powershell
+py -X utf8 -m unittest -v test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes
+```
+
+### Phần còn lại
+
+- D01 (xác thực/tài khoản thay cho tên hiển thị) giữ nguyên giới hạn thiết kế demo nhóm tin cậy chờ nhóm thống nhất.
+- Các mục P2 còn mở (D09, D11 và phần theo dõi tiếp D03/D07) và kiểm thử LAN hai máy giữ nguyên trạng thái mở.
+
 ## 2026-11-28 — Sửa D07: giao diện không chờ khóa gửi/mạng
 
 ### Đã sửa

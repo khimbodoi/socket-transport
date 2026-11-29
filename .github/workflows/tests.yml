@@ -1,0 +1,38 @@
+name: Python tests
+
+on:
+  push:
+    branches: [main, fix/p1-and-discord-ui]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-tests:
+    name: Windows / Python 3.13 / TCP UDP Tk
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13'
+      - name: Check standard library dependencies
+        run: python -X utf8 -c "import socket, sqlite3, tkinter; print('Dependencies OK')"
+      - name: Run all supported test modules
+        run: >-
+          python -X utf8 -m unittest -v
+          test_p2p_lan_chat test_client_integration test_regression
+          test_network_lifecycle test_ui_send_queue test_p1_fixes test_p2p_shutdown

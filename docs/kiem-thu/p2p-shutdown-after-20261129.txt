@@ -1,0 +1,10 @@
+test_disconnect_cancels_writer_while_send_is_in_progress (test_p2p_shutdown.TestP2PShutdown.test_disconnect_cancels_writer_while_send_is_in_progress) ... ok
+test_disconnect_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_disconnect_does_not_wait_for_file_send_lock) ... ok
+test_leave_closes_both_ends_and_can_reconnect (test_p2p_shutdown.TestP2PShutdown.test_leave_closes_both_ends_and_can_reconnect) ... ok
+test_quit_destroys_window_without_waiting_for_slow_cleanup (test_p2p_shutdown.TestP2PShutdown.test_quit_destroys_window_without_waiting_for_slow_cleanup) ... ok
+test_stop_does_not_wait_for_file_send_lock (test_p2p_shutdown.TestP2PShutdown.test_stop_does_not_wait_for_file_send_lock) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 2.488s
+
+OK

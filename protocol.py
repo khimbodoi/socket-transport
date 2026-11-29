@@ -25,11 +25,16 @@ ALLOWED_TYPES = {
     "file_end",
     "file_saved",
     "recall",
+    "status_update",
 }
 
 BINARY_MAGIC = b"\x89BIN"
 FILE_CHUNK_SIZE = 48 * 1024  # 48 KiB mỗi mảnh (< giới hạn 64 KiB của transport.py)
 MAX_FILE_SIZE = 5 * 1024 * 1024  # Tối đa 5 MB mỗi file/ảnh
+MAX_FILENAME_BYTES = 255  # Giới hạn độ dài tên tệp theo byte UTF-8 (D08)
+MAX_USERNAME_BYTES = 128  # Giới hạn độ dài tên hiển thị theo byte UTF-8 (D11)
+VALID_PEER_STATUSES = {"online", "away"}
+MAX_SQLITE_INT64 = 2**63 - 1
 
 
 class ProtocolError(ValueError):
@@ -86,9 +91,10 @@ def _validate_message(message) -> None:
         "file_end": {"file_id"},
         "file_saved": {"file_id", "msg_id"},
         "recall": {"msg_id"},
+        "status_update": {"status"},
     }
     optional_by_type = {
-        "hello": {"room"},
+        "hello": {"room", "peer_id", "tcp_port", "status"},
         "chat": {"sender", "room", "timestamp", "system", "history", "msg_id", "recalled"},
         "bye": set(),
         "error": set(),
@@ -103,8 +109,9 @@ def _validate_message(message) -> None:
         "member_list": {"owner", "is_private", "online_members", "pending_requests"},
         "file_start": {"sender", "room", "timestamp", "history", "msg_id"},
         "file_end": set(),
-        "file_saved": {"room", "timestamp"},
+        "file_saved": {"room", "timestamp", "saved_name"},
         "recall": {"sender", "room", "timestamp"},
+        "status_update": {"username", "peer_id", "timestamp"},
     }
 
     allowed = common | required_by_type[msg_type] | optional_by_type[msg_type]
@@ -128,6 +135,9 @@ def _validate_message(message) -> None:
         "timestamp",
         "target",
         "owner",
+        "peer_id",
+        "status",
+        "saved_name",
     }
     for field in str_fields & message.keys():
         if not isinstance(message[field], str):
@@ -139,11 +149,26 @@ def _validate_message(message) -> None:
 
     if "msg_id" in message:
         mid = message["msg_id"]
-        if isinstance(mid, bool) or not isinstance(mid, int) or mid <= 0:
-            raise ProtocolError("msg_id phải là số nguyên dương")
+        if isinstance(mid, bool) or not isinstance(mid, int) or not (1 <= mid <= MAX_SQLITE_INT64):
+            raise ProtocolError(f"msg_id phải là số nguyên từ 1 đến {MAX_SQLITE_INT64}")
+
+    if "tcp_port" in message:
+        tport = message["tcp_port"]
+        if isinstance(tport, bool) or not isinstance(tport, int) or not (1 <= tport <= 65535):
+            raise ProtocolError("tcp_port phải là số nguyên từ 1 đến 65535")
+
+    if "peer_id" in message:
+        pid = message["peer_id"].strip()
+        if not pid or len(pid.encode("utf-8")) > 64:
+            raise ProtocolError("peer_id phải là chuỗi từ 1 đến 64 byte UTF-8")
+
+    if "status" in message and message["status"] not in VALID_PEER_STATUSES:
+        raise ProtocolError("status phải là 'online' hoặc 'away'")
 
     if msg_type in {"hello", "join_request"} and not message["username"].strip():
         raise ProtocolError("username không được để trống")
+    if "username" in message and len(message["username"].strip().encode("utf-8")) > MAX_USERNAME_BYTES:
+        raise ProtocolError(f"username phải dài tối đa {MAX_USERNAME_BYTES} byte UTF-8")
     if msg_type == "error" and not message["code"].strip():
         raise ProtocolError("code không được để trống")
     if msg_type in {
@@ -188,6 +213,10 @@ def _validate_message(message) -> None:
             raise ProtocolError("file_id và filename không được để trống")
         if len(message["file_id"].encode("utf-8")) > 64:
             raise ProtocolError("file_id phải dài tối đa 64 byte UTF-8")
+        if len(message["filename"].encode("utf-8")) > MAX_FILENAME_BYTES:
+            raise ProtocolError(
+                f"filename phải dài tối đa {MAX_FILENAME_BYTES} byte UTF-8"
+            )
         size = message["size"]
         total_chunks = message["total_chunks"]
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:

@@ -173,16 +173,17 @@ class ChatStorage:
 
         with self._lock:
             row = self._conn.execute(
-                "SELECT owner, is_private FROM rooms WHERE name = ?;", (norm,)
+                "SELECT id, owner, is_private FROM rooms WHERE name = ?;", (norm,)
             ).fetchone()
 
             if row is None:
                 # Tạo phòng mới -> người tạo là Admin (owner) và là thành viên đầu tiên
                 priv_int = 1 if (is_private and norm != LOBBY_ROOM) else 0
-                self._conn.execute(
+                cur = self._conn.execute(
                     "INSERT INTO rooms(name, owner, is_private, created_at) VALUES (?, ?, ?, ?);",
                     (norm, clean_user, priv_int, now),
                 )
+                room_id = int(cur.lastrowid or 0)
                 if clean_user:
                     self._conn.execute(
                         "INSERT OR IGNORE INTO room_members(room, username, joined_at) VALUES (?, ?, ?);",
@@ -197,11 +198,13 @@ class ChatStorage:
                 return {
                     "status": "entered",
                     "room": norm,
+                    "room_id": room_id,
                     "is_new": True,
                     "owner": clean_user,
                     "is_private": bool(priv_int),
                 }
 
+            room_id = int(row["id"])
             owner = str(row["owner"])
             room_priv = bool(row["is_private"])
 
@@ -209,6 +212,7 @@ class ChatStorage:
                 return {
                     "status": "entered",
                     "room": norm,
+                    "room_id": room_id,
                     "is_new": False,
                     "owner": owner,
                     "is_private": room_priv,
@@ -270,10 +274,21 @@ class ChatStorage:
             return {
                 "status": "entered",
                 "room": norm,
+                "room_id": room_id,
                 "is_new": False,
                 "owner": owner,
                 "is_private": room_priv,
             }
+
+    def get_room_id(self, room_name: str) -> Optional[int]:
+        norm = normalize_room_name(room_name)
+        if not norm:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id FROM rooms WHERE name = ?;", (norm,)
+            ).fetchone()
+        return int(row["id"]) if row is not None else None
 
     def _set_last_room_unlocked(self, username: str, room: str) -> None:
         self._conn.execute(
@@ -620,16 +635,70 @@ class ChatStorage:
             self._conn.commit()
         return True, ""
 
-    def save_chat(
+    def _can_post_in_room_unlocked(
+        self,
+        norm_room: str,
+        sender: str,
+        expected_room_id: Optional[int] = None,
+    ) -> Tuple[bool, str]:
+        """Kiểm tra phòng còn tồn tại (đúng phiên bản room_id) và người gửi còn quyền ghi (D04/D05)."""
+        row = self._conn.execute(
+            "SELECT id, owner, is_private FROM rooms WHERE name = ?;", (norm_room,)
+        ).fetchone()
+        if row is None:
+            return False, f"Phòng #{norm_room} đã bị xóa hoặc không tồn tại."
+        if expected_room_id is not None and int(row["id"]) != expected_room_id:
+            return False, f"Phòng #{norm_room} đã bị xóa hoặc thay đổi phiên bản."
+
+        if norm_room == LOBBY_ROOM:
+            return True, ""
+
+        clean_sender = sender.strip()
+        owner = str(row["owner"])
+        if owner and owner == clean_sender:
+            return True, ""
+
+        is_banned = (
+            self._conn.execute(
+                "SELECT 1 FROM room_bans WHERE room = ? AND username = ?;",
+                (norm_room, clean_sender),
+            ).fetchone()
+            is not None
+        )
+        if is_banned:
+            return False, f"Bạn không còn quyền gửi dữ liệu trong phòng #{norm_room}."
+
+        is_member = (
+            self._conn.execute(
+                "SELECT 1 FROM room_members WHERE room = ? AND username = ?;",
+                (norm_room, clean_sender),
+            ).fetchone()
+            is not None
+        )
+        if not is_member:
+            return False, f"Bạn không còn là thành viên của phòng #{norm_room}."
+
+        return True, ""
+
+    def save_chat_if_allowed(
         self,
         room: str,
         sender: str,
         text: str,
         timestamp: Optional[str] = None,
-    ) -> int:
+        expected_room_id: Optional[int] = None,
+    ) -> Tuple[Optional[int], str]:
+        """Kiểm tra quyền/tồn tại phòng và lưu chat nguyên tử trong cùng transaction (D04/D05)."""
+        norm_room = normalize_room_name(room)
+        if not norm_room:
+            return None, "Tên phòng không hợp lệ."
         ts = timestamp or _now_str()
-        norm_room, _, _ = self.ensure_room(room)
         with self._lock:
+            allowed, err = self._can_post_in_room_unlocked(
+                norm_room, sender, expected_room_id=expected_room_id
+            )
+            if not allowed:
+                return None, err
             cur = self._conn.execute(
                 """
                 INSERT INTO messages(room, sender, msg_type, content, file_data, recalled, created_at)
@@ -638,7 +707,49 @@ class ChatStorage:
                 (norm_room, sender, text, ts),
             )
             self._conn.commit()
-            return int(cur.lastrowid or 0)
+            return int(cur.lastrowid or 0), ""
+
+    def save_file_if_allowed(
+        self,
+        room: str,
+        sender: str,
+        filename: str,
+        file_bytes: bytes,
+        timestamp: Optional[str] = None,
+        expected_room_id: Optional[int] = None,
+    ) -> Tuple[Optional[int], str]:
+        """Kiểm tra quyền/tồn tại phòng và lưu file nguyên tử trong cùng transaction (D04/D05)."""
+        norm_room = normalize_room_name(room)
+        if not norm_room:
+            return None, "Tên phòng không hợp lệ."
+        ts = timestamp or _now_str()
+        with self._lock:
+            allowed, err = self._can_post_in_room_unlocked(
+                norm_room, sender, expected_room_id=expected_room_id
+            )
+            if not allowed:
+                return None, err
+            cur = self._conn.execute(
+                """
+                INSERT INTO messages(room, sender, msg_type, content, file_data, recalled, created_at)
+                VALUES (?, ?, 'file', ?, ?, 0, ?);
+                """,
+                (norm_room, sender, filename, sqlite3.Binary(file_bytes), ts),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid or 0), ""
+
+    def save_chat(
+        self,
+        room: str,
+        sender: str,
+        text: str,
+        timestamp: Optional[str] = None,
+    ) -> int:
+        msg_id, err = self.save_chat_if_allowed(room, sender, text, timestamp=timestamp)
+        if msg_id is None:
+            raise PermissionError(err)
+        return msg_id
 
     def save_file(
         self,
@@ -648,18 +759,20 @@ class ChatStorage:
         file_bytes: bytes,
         timestamp: Optional[str] = None,
     ) -> int:
-        ts = timestamp or _now_str()
-        norm_room, _, _ = self.ensure_room(room)
+        msg_id, err = self.save_file_if_allowed(
+            room, sender, filename, file_bytes, timestamp=timestamp
+        )
+        if msg_id is None:
+            raise PermissionError(err)
+        return msg_id
+
+    def is_message_recalled(self, msg_id: int) -> bool:
+        """Kiểm tra nhanh trạng thái thu hồi mới nhất của tin nhắn theo ID (D06)."""
         with self._lock:
-            cur = self._conn.execute(
-                """
-                INSERT INTO messages(room, sender, msg_type, content, file_data, recalled, created_at)
-                VALUES (?, ?, 'file', ?, ?, 0, ?);
-                """,
-                (norm_room, sender, filename, sqlite3.Binary(file_bytes), ts),
-            )
-            self._conn.commit()
-            return int(cur.lastrowid or 0)
+            row = self._conn.execute(
+                "SELECT recalled FROM messages WHERE id = ?;", (msg_id,)
+            ).fetchone()
+        return row is None or bool(row["recalled"])
 
     def recall_message(
         self, msg_id: int, requester: str
