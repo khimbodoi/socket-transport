@@ -20,7 +20,7 @@ import json
 import os
 import queue
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 from typing import Dict, List, Optional, Set, Tuple
 
 from network_client import (
@@ -149,6 +149,99 @@ def enable_windows_dark_titlebar(window: tk.Misc) -> None:
         pass
 
 
+_NON_TYPING_KEYSYMS = frozenset(
+    {
+        "Shift_L",
+        "Shift_R",
+        "Control_L",
+        "Control_R",
+        "Alt_L",
+        "Alt_R",
+        "Win_L",
+        "Win_R",
+        "Super_L",
+        "Super_R",
+        "Caps_Lock",
+        "Num_Lock",
+        "Scroll_Lock",
+        "Escape",
+        "Return",
+        "KP_Enter",
+        "Tab",
+        "ISO_Left_Tab",
+        "BackSpace",
+        "Delete",
+        "Insert",
+        "Home",
+        "End",
+        "Prior",
+        "Next",
+        "Left",
+        "Right",
+        "Up",
+        "Down",
+        *(f"F{i}" for i in range(1, 13)),
+    }
+)
+
+
+def sync_windows_ime_font(widget: tk.Widget) -> None:
+    """Đồng bộ font & kích thước cho cửa sổ bộ gõ IME Windows (VIE/CJK) khớp với ô nhập."""
+    try:
+        if widget.tk.call("tk", "windowingsystem") != "win32":
+            return
+        import ctypes.wintypes as wt
+
+        class LOGFONTW(ctypes.Structure):
+            _fields_ = [
+                ("lfHeight", wt.LONG),
+                ("lfWidth", wt.LONG),
+                ("lfEscapement", wt.LONG),
+                ("lfOrientation", wt.LONG),
+                ("lfWeight", wt.LONG),
+                ("lfItalic", wt.BYTE),
+                ("lfUnderline", wt.BYTE),
+                ("lfStrikeOut", wt.BYTE),
+                ("lfCharSet", wt.BYTE),
+                ("lfOutPrecision", wt.BYTE),
+                ("lfClipPrecision", wt.BYTE),
+                ("lfQuality", wt.BYTE),
+                ("lfPitchAndFamily", wt.BYTE),
+                ("lfFaceName", wt.WCHAR * 32),
+            ]
+
+        imm32 = ctypes.windll.imm32
+        imm32.ImmGetContext.argtypes = [wt.HWND]
+        imm32.ImmGetContext.restype = wt.HANDLE
+        imm32.ImmReleaseContext.argtypes = [wt.HWND, wt.HANDLE]
+        imm32.ImmReleaseContext.restype = wt.BOOL
+        imm32.ImmSetCompositionFontW.argtypes = [wt.HANDLE, ctypes.POINTER(LOGFONTW)]
+        imm32.ImmSetCompositionFontW.restype = wt.BOOL
+
+        font_spec = widget.cget("font")
+        actual = tkfont.Font(root=widget, font=font_spec).actual()
+        size = int(actual.get("size", 12))
+        dpi = max(96.0, float(widget.winfo_fpixels("1i")))
+        lf_height = -abs(size) if size < 0 else -int(round(abs(size) * dpi / 72.0))
+
+        lf = LOGFONTW()
+        lf.lfHeight = lf_height
+        lf.lfWeight = 700 if actual.get("weight") == "bold" else 400
+        lf.lfItalic = 1 if actual.get("slant") == "italic" else 0
+        lf.lfCharSet = 1  # DEFAULT_CHARSET
+        lf.lfFaceName = str(actual.get("family", "Segoe UI"))[:31]
+
+        hwnd = widget.winfo_id()
+        himc = imm32.ImmGetContext(hwnd)
+        if himc:
+            try:
+                imm32.ImmSetCompositionFontW(himc, ctypes.byref(lf))
+            finally:
+                imm32.ImmReleaseContext(hwnd, himc)
+    except Exception:
+        pass
+
+
 @dataclass
 class PendingFileDownload:
     file_id: str
@@ -179,6 +272,7 @@ class ChatClientGUI:
         self.root.configure(bg=DC_RAIL_BG)
         self.root.resizable(True, True)
         self._is_fullscreen = False
+        self._ime_composing = False
 
         self.client = SocketClient()
         self._session_ready = False
@@ -308,9 +402,9 @@ class ChatClientGUI:
         )
         style.map(
             "Secondary.TButton",
-            background=[("disabled", "#383A40"), ("pressed", "#3F4147"), ("active", "#6D6F78")],
-            foreground=[("disabled", "#6D6F78")],
-            bordercolor=[("disabled", "#383A40"), ("active", "#6D6F78")],
+            background=[("disabled", "#404249"), ("pressed", "#3F4147"), ("active", "#6D6F78")],
+            foreground=[("disabled", "#80848E")],
+            bordercolor=[("disabled", "#4E5058"), ("active", "#6D6F78")],
         )
 
         # Nút nguy hiểm màu đỏ Discord (Ngắt kết nối / Xóa phòng)
@@ -683,57 +777,70 @@ class ChatClientGUI:
         self.chat_text.tag_configure("system", foreground=DC_TEXT_MUTED, font=("Segoe UI", 11, "italic"))
         self.chat_text.tag_configure("error", foreground=DC_RED_TEXT, font=("Segoe UI", 11, "bold"))
 
-        # 3. Khung soạn tin nhắn kiểu Discord Pill phía dưới vùng chat
+        # 3. Khung soạn tin nhắn kiểu Discord Pill phía dưới vùng chat (1 dòng, tự giãn khi gõ nhiều dòng)
         bottom_wrap = tk.Frame(chat_area, bg=DC_CHAT_BG, padx=18, pady=12)
         bottom_wrap.grid(row=2, column=0, columnspan=2, sticky="ew")
         bottom_wrap.columnconfigure(0, weight=1)
 
-        composer = tk.Frame(
+        self.composer_frame = tk.Frame(
             bottom_wrap,
             bg=DC_INPUT_BG,
             highlightbackground="#26282C",
+            highlightcolor=DC_BLURPLE,
             highlightthickness=1,
             padx=10,
-            pady=9,
+            pady=7,
         )
-        composer.grid(row=0, column=0, sticky="ew")
-        composer.columnconfigure(1, weight=1)
+        self.composer_frame.grid(row=0, column=0, sticky="ew")
+        self.composer_frame.columnconfigure(1, weight=1)
 
         self.attach_btn = ttk.Button(
-            composer,
+            self.composer_frame,
             text="📎 File / Ảnh",
             style="Secondary.TButton",
             command=self.choose_and_send_file,
         )
-        self.attach_btn.grid(row=0, column=0, sticky="ns", padx=(0, 10))
+        self.attach_btn.grid(row=0, column=0, sticky="s", padx=(0, 8), pady=1)
 
         self.input_text = tk.Text(
-            composer,
+            self.composer_frame,
             width=36,
-            height=3,
+            height=1,
             wrap="word",
             font=("Segoe UI", 12),
             bg=DC_INPUT_BG,
             fg=DC_TEXT_BODY,
             insertbackground=DC_TEXT_BRIGHT,
+            insertwidth=2,
             selectbackground=DC_BLURPLE,
             selectforeground="#FFFFFF",
             relief="flat",
             bd=0,
             highlightthickness=0,
-            padx=6,
-            pady=3,
+            padx=8,
+            pady=6,
             undo=True,
         )
-        self.input_text.grid(row=0, column=1, sticky="ew", padx=(0, 10))
+        self.input_text.grid(row=0, column=1, sticky="ew", padx=(0, 8))
+
+        self._input_placeholder = tk.Label(
+            self.composer_frame,
+            text=f"Nhắn tin tới #{self.current_room}...",
+            bg=DC_INPUT_BG,
+            fg=DC_TEXT_FAINT,
+            font=("Segoe UI", 12),
+            cursor="xterm",
+            anchor="w",
+        )
+        self._input_placeholder.bind("<Button-1>", self._focus_input_from_placeholder)
 
         self.send_btn = ttk.Button(
-            composer,
+            self.composer_frame,
             text="Gửi tin",
             style="Action.TButton",
             command=self.send_current_message,
         )
-        self.send_btn.grid(row=0, column=2, sticky="ns")
+        self.send_btn.grid(row=0, column=2, sticky="s", pady=1)
 
         info_bar = tk.Frame(bottom_wrap, bg=DC_CHAT_BG)
         info_bar.grid(row=1, column=0, sticky="ew", pady=(6, 0))
@@ -790,13 +897,19 @@ class ChatClientGUI:
         self.root.bind("<Escape>", self.exit_fullscreen)
         self.input_text.bind("<Return>", self._on_enter_pressed)
         self.input_text.bind("<Shift-Return>", lambda _e: None)
+        self.input_text.bind("<KeyPress>", self._on_input_keypress, add=True)
         self.input_text.bind("<KeyRelease>", lambda _e: self._update_byte_counter())
+        self.input_text.bind("<FocusIn>", self._on_input_focus_in, add=True)
+        self.input_text.bind("<FocusOut>", self._on_input_focus_out, add=True)
+        self.input_text.bind("<Button-1>", lambda _e: sync_windows_ime_font(self.input_text), add=True)
         self.input_text.bind("<<Modified>>", self._on_text_modified)
         self.room_listbox.bind("<<ListboxSelect>>", self._on_room_selected)
         self.new_room_entry.bind("<Return>", lambda _e: self.create_or_join_room())
+        self.new_room_entry.bind("<FocusIn>", lambda _e: sync_windows_ime_font(self.new_room_entry), add=True)
         self.host_entry.bind("<Return>", lambda _e: self.toggle_connection())
         self.port_entry.bind("<Return>", lambda _e: self.toggle_connection())
         self.name_entry.bind("<Return>", lambda _e: self.toggle_connection())
+        self.name_entry.bind("<FocusIn>", lambda _e: sync_windows_ime_font(self.name_entry), add=True)
 
     def _update_room_banner_and_action_btn(self) -> None:
         room = self.current_room
@@ -804,6 +917,9 @@ class ChatClientGUI:
         is_priv = room in self.private_rooms
         priv_badge = "🔒 Riêng tư" if is_priv else "🌐 Công khai"
         ready = self.client.is_connected and self._session_ready
+
+        if hasattr(self, "_input_placeholder"):
+            self._input_placeholder.configure(text=f"Nhắn tin tới #{room}...")
 
         self.members_btn.configure(state="normal" if ready else "disabled")
 
@@ -1006,6 +1122,66 @@ class ChatClientGUI:
         except Exception as err:
             self.append_error_log(f"Không thể xóa phòng: {err}")
 
+    def _focus_input_from_placeholder(self, _event: tk.Event) -> None:
+        self.input_text.focus_set()
+        self.input_text.mark_set("insert", "end")
+        sync_windows_ime_font(self.input_text)
+
+    def _on_input_focus_in(self, _event: tk.Event) -> None:
+        self.composer_frame.configure(highlightbackground=DC_BLURPLE)
+        sync_windows_ime_font(self.input_text)
+
+    def _on_input_focus_out(self, _event: tk.Event) -> None:
+        self._ime_composing = False
+        self.composer_frame.configure(highlightbackground="#26282C")
+        self._update_input_placeholder()
+
+    def _on_input_keypress(self, event: tk.Event) -> None:
+        sync_windows_ime_font(self.input_text)
+        keysym = getattr(event, "keysym", "")
+        state = getattr(event, "state", 0)
+        if keysym in ("BackSpace", "Delete", "Escape"):
+            self._ime_composing = False
+            self.root.after_idle(self._update_input_placeholder)
+            return
+        if state & 0x4:  # Giữ Ctrl (Ctrl+A / Ctrl+C / Ctrl+V...)
+            return
+        if keysym not in _NON_TYPING_KEYSYMS:
+            self._ime_composing = True
+            self._input_placeholder.place_forget()
+
+    def _auto_resize_input(self) -> None:
+        content = self._get_input_content()
+        if not content:
+            desired_height = 1
+        else:
+            lines = content.count("\n") + 1
+            try:
+                if self.input_text.winfo_ismapped() and self.input_text.winfo_width() > 40:
+                    res = self.input_text.count("1.0", "end", "displaylines")
+                    if res and int(res[0]) > 0:
+                        lines = max(lines, int(res[0]))
+            except Exception:
+                pass
+            desired_height = max(1, min(5, lines))
+        try:
+            if int(self.input_text.cget("height")) != desired_height:
+                self.input_text.configure(height=desired_height)
+        except Exception:
+            pass
+
+    def _update_input_placeholder(self) -> None:
+        if not hasattr(self, "_input_placeholder"):
+            return
+        content = self._get_input_content()
+        if content:
+            self._ime_composing = False
+            self._input_placeholder.place_forget()
+        elif self._ime_composing:
+            self._input_placeholder.place_forget()
+        else:
+            self._input_placeholder.place(in_=self.input_text, x=12, rely=0.5, anchor="w")
+
     def _on_text_modified(self, _event: tk.Event) -> None:
         if self.input_text.edit_modified():
             self._update_byte_counter()
@@ -1021,16 +1197,20 @@ class ChatClientGUI:
         return self.input_text.get("1.0", "end-1c")
 
     def _clear_input(self) -> None:
+        self._ime_composing = False
         self.input_text.delete("1.0", "end")
         self._update_byte_counter()
 
     def _update_byte_counter(self) -> None:
-        byte_len = measure_chat_bytes(self._get_input_content())
+        content = self._get_input_content()
+        byte_len = measure_chat_bytes(content)
         self.byte_counter_var.set(f"{byte_len:,} / {MAX_SIZE:,} byte")
         if byte_len > MAX_SIZE:
             self.byte_counter_label.configure(fg=DC_RED_TEXT, font=("Consolas", 10, "bold"))
         else:
             self.byte_counter_label.configure(fg=DC_TEXT_FAINT, font=("Consolas", 10))
+        self._auto_resize_input()
+        self._update_input_placeholder()
 
     def _refresh_ui_state(self, endpoint: str = "") -> None:
         self.user_badge_name_var.set(self.active_username)
