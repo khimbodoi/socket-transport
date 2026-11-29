@@ -52,7 +52,7 @@ except Exception:
     HAS_PIL = False
 
 POLL_INTERVAL_MS = 40
-MAX_PREVIEW_DIM = 240
+MAX_PREVIEW_DIM = 320
 
 # Bảng màu Dark Mode chuẩn phong cách Discord
 DC_RAIL_BG = "#1E1F22"
@@ -133,6 +133,22 @@ def enable_windows_dpi_awareness() -> None:
         pass
 
 
+def enable_windows_dark_titlebar(window: tk.Misc) -> None:
+    """Bật thanh tiêu đề tối chuẩn Windows 10/11 cho đồng bộ Dark Mode kiểu Discord."""
+    try:
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        if not hwnd:
+            hwnd = window.winfo_id()
+        value = ctypes.c_int(1)
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (Win11 / Win10)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)
+            )
+    except Exception:
+        pass
+
+
 @dataclass
 class PendingFileDownload:
     file_id: str
@@ -161,6 +177,8 @@ class ChatClientGUI:
         self.root = root
         self.root.title("TCP Socket Chat — Đồ án Mạng máy tính")
         self.root.configure(bg=DC_RAIL_BG)
+        self.root.resizable(True, True)
+        self._is_fullscreen = False
 
         self.client = SocketClient()
         self._session_ready = False
@@ -204,10 +222,11 @@ class ChatClientGUI:
         self._setup_styles()
         self._build_layout()
         self._populate_room_listbox()
-        self._apply_dpi_safe_geometry()
         self._bind_events()
         self._refresh_ui_state()
         self._update_byte_counter()
+        self._apply_dpi_safe_geometry()
+        enable_windows_dark_titlebar(self.root)
 
         self.append_system_log(
             "Sẵn sàng. Bấm 'Kết nối' để đồng bộ kênh. Gõ '///' hoặc bấm '👥 Thành viên' để kiểm tra thành viên nhóm."
@@ -220,10 +239,10 @@ class ChatClientGUI:
         if "clam" in style.theme_names():
             style.theme_use("clam")
 
-        style.configure("Field.TLabel", background=DC_USERBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 9, "bold"))
-        style.configure("SidebarLabel.TLabel", background=DC_SIDEBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 8, "bold"))
-        style.configure("SidebarCardLabel.TLabel", background=DC_USERBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 8, "bold"))
-        style.configure("Hint.TLabel", background=DC_CHAT_BG, foreground=DC_TEXT_FAINT, font=("Segoe UI", 8))
+        style.configure("Field.TLabel", background=DC_USERBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 10, "bold"))
+        style.configure("SidebarLabel.TLabel", background=DC_SIDEBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 10, "bold"))
+        style.configure("SidebarCardLabel.TLabel", background=DC_USERBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 9, "bold"))
+        style.configure("Hint.TLabel", background=DC_CHAT_BG, foreground=DC_TEXT_FAINT, font=("Segoe UI", 10))
 
         style.configure(
             "Dark.TEntry",
@@ -233,7 +252,7 @@ class ChatClientGUI:
             bordercolor=DC_DIVIDER,
             lightcolor=DC_DIVIDER,
             darkcolor=DC_DIVIDER,
-            padding=(6, 4),
+            padding=(8, 6),
         )
         style.map(
             "Dark.TEntry",
@@ -247,7 +266,7 @@ class ChatClientGUI:
             background=DC_USERBAR_BG,
             foreground=DC_TEXT_BODY,
             indicatorcolor=DC_RAIL_BG,
-            font=("Segoe UI", 9),
+            font=("Segoe UI", 10),
         )
         style.map(
             "SidebarCheck.TCheckbutton",
@@ -265,8 +284,8 @@ class ChatClientGUI:
             lightcolor=DC_BLURPLE,
             darkcolor=DC_BLURPLE,
             focusthickness=0,
-            font=("Segoe UI", 9, "bold"),
-            padding=(12, 5),
+            font=("Segoe UI", 11, "bold"),
+            padding=(14, 7),
         )
         style.map(
             "Action.TButton",
@@ -284,8 +303,8 @@ class ChatClientGUI:
             lightcolor="#4E5058",
             darkcolor="#4E5058",
             focusthickness=0,
-            font=("Segoe UI", 9),
-            padding=(9, 4),
+            font=("Segoe UI", 10, "bold"),
+            padding=(12, 6),
         )
         style.map(
             "Secondary.TButton",
@@ -303,8 +322,8 @@ class ChatClientGUI:
             lightcolor=DC_RED_BTN,
             darkcolor=DC_RED_BTN,
             focusthickness=0,
-            font=("Segoe UI", 9, "bold"),
-            padding=(9, 4),
+            font=("Segoe UI", 10, "bold"),
+            padding=(12, 6),
         )
         style.map(
             "Danger.TButton",
@@ -320,8 +339,8 @@ class ChatClientGUI:
             foreground="#FFFFFF",
             bordercolor=DC_GREEN_BTN,
             focusthickness=0,
-            font=("Segoe UI", 8, "bold"),
-            padding=(7, 2),
+            font=("Segoe UI", 10, "bold"),
+            padding=(9, 3),
         )
         style.map(
             "Approve.TButton",
@@ -335,8 +354,8 @@ class ChatClientGUI:
             foreground="#FFFFFF",
             bordercolor=DC_RED_BTN,
             focusthickness=0,
-            font=("Segoe UI", 8, "bold"),
-            padding=(7, 2),
+            font=("Segoe UI", 10, "bold"),
+            padding=(9, 3),
         )
         style.map(
             "Reject.TButton",
@@ -350,8 +369,8 @@ class ChatClientGUI:
             foreground=DC_TEXT_BODY,
             bordercolor="#4E5058",
             focusthickness=0,
-            font=("Segoe UI", 8),
-            padding=(6, 1),
+            font=("Segoe UI", 10),
+            padding=(8, 2),
         )
         style.map(
             "Inline.TButton",
@@ -376,55 +395,55 @@ class ChatClientGUI:
         c = self._rail_canvas
         c.delete("all")
         # Thanh trắng bên trái biểu thị server đang active (đặc trưng Discord)
-        c.create_rectangle(0, 12, 4, 42, fill="#FFFFFF", outline="")
-        # Biểu tượng server hình vuông bo góc màu Blurple
-        c.create_oval(10, 6, 50, 46, fill=DC_BLURPLE, outline="")
-        c.create_rectangle(18, 6, 42, 46, fill=DC_BLURPLE, outline="")
-        c.create_rectangle(10, 14, 50, 38, fill=DC_BLURPLE, outline="")
-        c.create_text(30, 26, text="ST", fill="#FFFFFF", font=("Segoe UI", 12, "bold"))
+        c.create_rectangle(0, 14, 5, 50, fill="#FFFFFF", outline="")
+        # Biểu tượng server bo góc lớn, cân đối giữa thanh rail 76px
+        c.create_oval(14, 8, 62, 56, fill=DC_BLURPLE, outline="")
+        c.create_rectangle(24, 8, 52, 56, fill=DC_BLURPLE, outline="")
+        c.create_rectangle(14, 18, 62, 46, fill=DC_BLURPLE, outline="")
+        c.create_text(38, 32, text="ST", fill="#FFFFFF", font=("Segoe UI", 14, "bold"))
 
     def _draw_user_avatar(self, dot_color: str) -> None:
         c = self._avatar_canvas
         c.delete("all")
         letter = (self.active_username.strip()[:1] or "U").upper()
-        c.create_oval(2, 2, 34, 34, fill=DC_BLURPLE, outline="")
-        c.create_text(18, 18, text=letter, fill="#FFFFFF", font=("Segoe UI", 11, "bold"))
+        c.create_oval(2, 2, 44, 44, fill=DC_BLURPLE, outline="")
+        c.create_text(23, 23, text=letter, fill="#FFFFFF", font=("Segoe UI", 14, "bold"))
         # Chấm trạng thái online/connecting/offline góc dưới phải avatar
-        c.create_oval(23, 23, 35, 35, fill=DC_USERBAR_BG, outline="")
-        c.create_oval(25, 25, 33, 33, fill=dot_color, outline="")
+        c.create_oval(30, 30, 46, 46, fill=DC_USERBAR_BG, outline="")
+        c.create_oval(33, 33, 43, 43, fill=dot_color, outline="")
 
     def _build_layout(self) -> None:
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(1, weight=1)
 
         # 1. Thanh kết nối trên cùng (Discord Dark Header Bar)
-        top_bar = tk.Frame(self.root, bg=DC_USERBAR_BG, padx=12, pady=8)
+        top_bar = tk.Frame(self.root, bg=DC_USERBAR_BG, padx=14, pady=10)
         top_bar.grid(row=0, column=0, sticky="ew")
         top_bar.columnconfigure(5, weight=1)
 
         ttk.Label(top_bar, text="IP:", style="Field.TLabel").grid(
-            row=0, column=0, sticky="w", padx=(0, 4)
+            row=0, column=0, sticky="w", padx=(0, 6)
         )
         self.host_entry = ttk.Entry(
-            top_bar, textvariable=self.host_var, width=13, style="Dark.TEntry", font=("Segoe UI", 9)
+            top_bar, textvariable=self.host_var, width=13, style="Dark.TEntry", font=("Segoe UI", 11)
         )
-        self.host_entry.grid(row=0, column=1, sticky="w", padx=(0, 10))
+        self.host_entry.grid(row=0, column=1, sticky="w", padx=(0, 12))
 
         ttk.Label(top_bar, text="PORT:", style="Field.TLabel").grid(
-            row=0, column=2, sticky="w", padx=(0, 4)
+            row=0, column=2, sticky="w", padx=(0, 6)
         )
         self.port_entry = ttk.Entry(
-            top_bar, textvariable=self.port_var, width=7, style="Dark.TEntry", font=("Segoe UI", 9)
+            top_bar, textvariable=self.port_var, width=7, style="Dark.TEntry", font=("Segoe UI", 11)
         )
-        self.port_entry.grid(row=0, column=3, sticky="w", padx=(0, 10))
+        self.port_entry.grid(row=0, column=3, sticky="w", padx=(0, 12))
 
         ttk.Label(top_bar, text="TÊN:", style="Field.TLabel").grid(
-            row=0, column=4, sticky="w", padx=(0, 4)
+            row=0, column=4, sticky="w", padx=(0, 6)
         )
         self.name_entry = ttk.Entry(
-            top_bar, textvariable=self.name_var, width=15, style="Dark.TEntry", font=("Segoe UI", 9)
+            top_bar, textvariable=self.name_var, width=15, style="Dark.TEntry", font=("Segoe UI", 11)
         )
-        self.name_entry.grid(row=0, column=5, sticky="ew", padx=(0, 10))
+        self.name_entry.grid(row=0, column=5, sticky="ew", padx=(0, 12))
 
         self.connect_btn = ttk.Button(
             top_bar,
@@ -432,7 +451,7 @@ class ChatClientGUI:
             style="Action.TButton",
             command=self.toggle_connection,
         )
-        self.connect_btn.grid(row=0, column=6, sticky="e", padx=(0, 6))
+        self.connect_btn.grid(row=0, column=6, sticky="e", padx=(0, 8))
 
         self.clear_btn = ttk.Button(
             top_bar,
@@ -440,7 +459,15 @@ class ChatClientGUI:
             style="Secondary.TButton",
             command=self.clear_chat_history,
         )
-        self.clear_btn.grid(row=0, column=7, sticky="e")
+        self.clear_btn.grid(row=0, column=7, sticky="e", padx=(0, 8))
+
+        self.fullscreen_btn = ttk.Button(
+            top_bar,
+            text="⛶ Toàn màn hình",
+            style="Secondary.TButton",
+            command=self.toggle_fullscreen,
+        )
+        self.fullscreen_btn.grid(row=0, column=8, sticky="e")
 
         # Đường ngăn mảnh phía dưới thanh trên
         tk.Frame(self.root, bg=DC_DIVIDER, height=1).grid(row=0, column=0, sticky="sew")
@@ -452,24 +479,24 @@ class ChatClientGUI:
         workspace.rowconfigure(0, weight=1)
 
         # 2A. Cột 0: Server Rail ngoài cùng bên trái (#1E1F22)
-        rail = tk.Frame(workspace, bg=DC_RAIL_BG, width=60)
+        rail = tk.Frame(workspace, bg=DC_RAIL_BG, width=76)
         rail.grid(row=0, column=0, sticky="ns")
         rail.grid_propagate(False)
 
         self._rail_canvas = tk.Canvas(
-            rail, width=58, height=54, bg=DC_RAIL_BG, highlightthickness=0
+            rail, width=74, height=64, bg=DC_RAIL_BG, highlightthickness=0
         )
-        self._rail_canvas.pack(pady=(10, 4))
+        self._rail_canvas.pack(pady=(12, 6))
         self._draw_server_rail_icon()
 
-        tk.Frame(rail, bg="#35363C", height=2, width=32).pack(pady=6)
+        tk.Frame(rail, bg="#35363C", height=2, width=40).pack(pady=8)
 
         tk.Label(
             rail,
             text="TCP\nLAN",
             bg=DC_RAIL_BG,
             fg=DC_TEXT_FAINT,
-            font=("Consolas", 8, "bold"),
+            font=("Consolas", 10, "bold"),
             justify="center",
         ).pack(pady=4)
 
@@ -478,53 +505,53 @@ class ChatClientGUI:
         sidebar.grid(row=0, column=1, sticky="ns")
         sidebar.rowconfigure(2, weight=1)
 
-        srv_hdr = tk.Frame(sidebar, bg=DC_SIDEBAR_BG, padx=12, pady=10)
+        srv_hdr = tk.Frame(sidebar, bg=DC_SIDEBAR_BG, padx=14, pady=12)
         srv_hdr.grid(row=0, column=0, sticky="ew")
         tk.Label(
             srv_hdr,
             text="Socket Chat Server",
             bg=DC_SIDEBAR_BG,
             fg=DC_TEXT_BRIGHT,
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 12, "bold"),
             anchor="w",
         ).pack(fill="x")
         tk.Frame(sidebar, bg=DC_DIVIDER, height=1).grid(row=0, column=0, sticky="sew")
 
         ttk.Label(sidebar, text="KÊNH VĂN BẢN", style="SidebarLabel.TLabel").grid(
-            row=1, column=0, sticky="w", padx=12, pady=(10, 4)
+            row=1, column=0, sticky="w", padx=14, pady=(12, 6)
         )
 
         self.room_listbox = tk.Listbox(
             sidebar,
-            width=23,
+            width=22,
             exportselection=False,
             activestyle="none",
             bg=DC_SIDEBAR_BG,
             fg=DC_TEXT_MUTED,
             selectbackground=DC_HOVER_BG,
             selectforeground=DC_TEXT_BRIGHT,
-            font=("Segoe UI", 10),
+            font=("Segoe UI", 12),
             relief="flat",
             bd=0,
             highlightthickness=0,
         )
-        self.room_listbox.grid(row=2, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        self.room_listbox.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 10))
 
         # Hộp tạo / tham gia phòng mới
-        create_box = tk.Frame(sidebar, bg=DC_USERBAR_BG, padx=10, pady=8)
-        create_box.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 8))
+        create_box = tk.Frame(sidebar, bg=DC_USERBAR_BG, padx=12, pady=10)
+        create_box.grid(row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
 
         ttk.Label(create_box, text="TẠO / THAM GIA KÊNH", style="SidebarCardLabel.TLabel").pack(
-            anchor="w", pady=(0, 4)
+            anchor="w", pady=(0, 6)
         )
         self.new_room_entry = ttk.Entry(
             create_box,
             textvariable=self.new_room_var,
-            width=21,
+            width=20,
             style="Dark.TEntry",
-            font=("Segoe UI", 9),
+            font=("Segoe UI", 11),
         )
-        self.new_room_entry.pack(fill="x", pady=(0, 5))
+        self.new_room_entry.pack(fill="x", pady=(0, 7))
 
         self.private_check = ttk.Checkbutton(
             create_box,
@@ -532,7 +559,7 @@ class ChatClientGUI:
             variable=self.new_room_private_var,
             style="SidebarCheck.TCheckbutton",
         )
-        self.private_check.pack(anchor="w", pady=(0, 6))
+        self.private_check.pack(anchor="w", pady=(0, 8))
 
         self.join_room_btn = ttk.Button(
             create_box,
@@ -543,14 +570,14 @@ class ChatClientGUI:
         self.join_room_btn.pack(fill="x")
 
         # Thanh User Profile góc dưới bên trái (đặc trưng Discord)
-        user_bar = tk.Frame(sidebar, bg=DC_USERBAR_BG, padx=10, pady=8)
+        user_bar = tk.Frame(sidebar, bg=DC_USERBAR_BG, padx=12, pady=10)
         user_bar.grid(row=4, column=0, sticky="ew")
         user_bar.columnconfigure(1, weight=1)
 
         self._avatar_canvas = tk.Canvas(
-            user_bar, width=36, height=36, bg=DC_USERBAR_BG, highlightthickness=0
+            user_bar, width=48, height=48, bg=DC_USERBAR_BG, highlightthickness=0
         )
-        self._avatar_canvas.grid(row=0, column=0, rowspan=2, padx=(0, 8))
+        self._avatar_canvas.grid(row=0, column=0, rowspan=2, padx=(0, 10))
         self._draw_user_avatar(DC_TEXT_FAINT)
 
         tk.Label(
@@ -558,7 +585,7 @@ class ChatClientGUI:
             textvariable=self.user_badge_name_var,
             bg=DC_USERBAR_BG,
             fg=DC_TEXT_BRIGHT,
-            font=("Segoe UI", 9, "bold"),
+            font=("Segoe UI", 11, "bold"),
             anchor="w",
         ).grid(row=0, column=1, sticky="ew")
 
@@ -567,7 +594,7 @@ class ChatClientGUI:
             textvariable=self.status_var,
             bg=DC_USERBAR_BG,
             fg=DC_TEXT_MUTED,
-            font=("Segoe UI", 8),
+            font=("Segoe UI", 10),
             anchor="w",
         )
         self.status_label.grid(row=1, column=1, sticky="ew")
@@ -579,7 +606,7 @@ class ChatClientGUI:
         chat_area.rowconfigure(1, weight=1)
 
         # Thanh tiêu đề kênh trên khung chat
-        self.banner = tk.Frame(chat_area, bg=DC_CHAT_BG, padx=16, pady=9)
+        self.banner = tk.Frame(chat_area, bg=DC_CHAT_BG, padx=18, pady=10)
         self.banner.grid(row=0, column=0, columnspan=2, sticky="ew")
         self.banner.columnconfigure(0, weight=1)
 
@@ -588,7 +615,7 @@ class ChatClientGUI:
             textvariable=self.room_banner_var,
             bg=DC_CHAT_BG,
             fg=DC_TEXT_BRIGHT,
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 12, "bold"),
             anchor="w",
         )
         self.banner_label.grid(row=0, column=0, sticky="ew")
@@ -599,7 +626,7 @@ class ChatClientGUI:
             style="Secondary.TButton",
             command=self.open_members_dialog,
         )
-        self.members_btn.grid(row=0, column=1, sticky="e", padx=(8, 0))
+        self.members_btn.grid(row=0, column=1, sticky="e", padx=(10, 0))
 
         self.room_action_btn = ttk.Button(
             self.banner,
@@ -607,15 +634,16 @@ class ChatClientGUI:
             style="Secondary.TButton",
             command=self.leave_current_room,
         )
-        self.room_action_btn.grid(row=0, column=2, sticky="e", padx=(6, 0))
+        self.room_action_btn.grid(row=0, column=2, sticky="e", padx=(8, 0))
 
         tk.Frame(chat_area, bg=DC_DIVIDER, height=1).grid(
             row=0, column=0, columnspan=2, sticky="sew"
         )
 
-        # Nội dung tin nhắn
+        # Nội dung tin nhắn (chữ to rõ, tự co giãn theo chiều rộng cửa sổ kể cả toàn màn hình)
         self.chat_text = tk.Text(
             chat_area,
+            width=48,
             wrap="word",
             state="disabled",
             bg=DC_CHAT_BG,
@@ -623,14 +651,14 @@ class ChatClientGUI:
             insertbackground=DC_TEXT_BRIGHT,
             selectbackground=DC_BLURPLE,
             selectforeground="#FFFFFF",
-            font=("Segoe UI", 10),
+            font=("Segoe UI", 12),
             relief="flat",
             bd=0,
             highlightthickness=0,
-            padx=16,
-            pady=12,
-            spacing1=3,
-            spacing3=7,
+            padx=20,
+            pady=14,
+            spacing1=5,
+            spacing3=10,
             cursor="arrow",
         )
         self.chat_text.grid(row=1, column=0, sticky="nsew")
@@ -644,19 +672,19 @@ class ChatClientGUI:
         scrollbar.grid(row=1, column=1, sticky="ns")
         self.chat_text.configure(yscrollcommand=scrollbar.set)
 
-        self.chat_text.tag_configure("time", foreground=DC_TEXT_FAINT, font=("Consolas", 9))
-        self.chat_text.tag_configure("history_badge", foreground=DC_PURPLE, font=("Consolas", 9, "bold"))
-        self.chat_text.tag_configure("self_sender", foreground="#79B8FF", font=("Segoe UI", 10, "bold"))
-        self.chat_text.tag_configure("peer_sender", foreground="#3DD68C", font=("Segoe UI", 10, "bold"))
-        self.chat_text.tag_configure("body", foreground=DC_TEXT_BODY, font=("Segoe UI", 10))
-        self.chat_text.tag_configure("recalled", foreground=DC_TEXT_FAINT, font=("Segoe UI", 10, "italic"))
-        self.chat_text.tag_configure("file_meta", foreground=DC_CYAN, font=("Segoe UI", 9, "bold"))
-        self.chat_text.tag_configure("request_notice", foreground=DC_GOLD, font=("Segoe UI", 9, "bold"))
-        self.chat_text.tag_configure("system", foreground=DC_TEXT_MUTED, font=("Segoe UI", 9, "italic"))
-        self.chat_text.tag_configure("error", foreground=DC_RED_TEXT, font=("Segoe UI", 9, "bold"))
+        self.chat_text.tag_configure("time", foreground=DC_TEXT_FAINT, font=("Consolas", 11))
+        self.chat_text.tag_configure("history_badge", foreground=DC_PURPLE, font=("Consolas", 11, "bold"))
+        self.chat_text.tag_configure("self_sender", foreground="#79B8FF", font=("Segoe UI", 12, "bold"))
+        self.chat_text.tag_configure("peer_sender", foreground="#3DD68C", font=("Segoe UI", 12, "bold"))
+        self.chat_text.tag_configure("body", foreground=DC_TEXT_BODY, font=("Segoe UI", 12))
+        self.chat_text.tag_configure("recalled", foreground=DC_TEXT_FAINT, font=("Segoe UI", 12, "italic"))
+        self.chat_text.tag_configure("file_meta", foreground=DC_CYAN, font=("Segoe UI", 11, "bold"))
+        self.chat_text.tag_configure("request_notice", foreground=DC_GOLD, font=("Segoe UI", 11, "bold"))
+        self.chat_text.tag_configure("system", foreground=DC_TEXT_MUTED, font=("Segoe UI", 11, "italic"))
+        self.chat_text.tag_configure("error", foreground=DC_RED_TEXT, font=("Segoe UI", 11, "bold"))
 
         # 3. Khung soạn tin nhắn kiểu Discord Pill phía dưới vùng chat
-        bottom_wrap = tk.Frame(chat_area, bg=DC_CHAT_BG, padx=16, pady=10)
+        bottom_wrap = tk.Frame(chat_area, bg=DC_CHAT_BG, padx=18, pady=12)
         bottom_wrap.grid(row=2, column=0, columnspan=2, sticky="ew")
         bottom_wrap.columnconfigure(0, weight=1)
 
@@ -665,8 +693,8 @@ class ChatClientGUI:
             bg=DC_INPUT_BG,
             highlightbackground="#26282C",
             highlightthickness=1,
-            padx=8,
-            pady=7,
+            padx=10,
+            pady=9,
         )
         composer.grid(row=0, column=0, sticky="ew")
         composer.columnconfigure(1, weight=1)
@@ -677,13 +705,14 @@ class ChatClientGUI:
             style="Secondary.TButton",
             command=self.choose_and_send_file,
         )
-        self.attach_btn.grid(row=0, column=0, sticky="ns", padx=(0, 8))
+        self.attach_btn.grid(row=0, column=0, sticky="ns", padx=(0, 10))
 
         self.input_text = tk.Text(
             composer,
+            width=36,
             height=3,
             wrap="word",
-            font=("Segoe UI", 10),
+            font=("Segoe UI", 12),
             bg=DC_INPUT_BG,
             fg=DC_TEXT_BODY,
             insertbackground=DC_TEXT_BRIGHT,
@@ -692,11 +721,11 @@ class ChatClientGUI:
             relief="flat",
             bd=0,
             highlightthickness=0,
-            padx=4,
-            pady=2,
+            padx=6,
+            pady=3,
             undo=True,
         )
-        self.input_text.grid(row=0, column=1, sticky="ew", padx=(0, 8))
+        self.input_text.grid(row=0, column=1, sticky="ew", padx=(0, 10))
 
         self.send_btn = ttk.Button(
             composer,
@@ -707,12 +736,12 @@ class ChatClientGUI:
         self.send_btn.grid(row=0, column=2, sticky="ns")
 
         info_bar = tk.Frame(bottom_wrap, bg=DC_CHAT_BG)
-        info_bar.grid(row=1, column=0, sticky="ew", pady=(5, 0))
+        info_bar.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         info_bar.columnconfigure(0, weight=1)
 
         ttk.Label(
             info_bar,
-            text="Enter: Gửi  •  Shift+Enter: Xuống dòng  •  /// xem thành viên  •  /kick <tên>  •  /leave  •  /quit",
+            text="Enter: Gửi  •  Shift+Enter: Xuống dòng  •  /// xem thành viên  •  F11: Toàn màn hình  •  /quit: Thoát",
             style="Hint.TLabel",
         ).grid(row=0, column=0, sticky="w")
 
@@ -721,7 +750,7 @@ class ChatClientGUI:
             textvariable=self.byte_counter_var,
             bg=DC_CHAT_BG,
             fg=DC_TEXT_FAINT,
-            font=("Consolas", 9),
+            font=("Consolas", 10),
         )
         self.byte_counter_label.grid(row=0, column=1, sticky="e", padx=(8, 2))
 
@@ -734,16 +763,31 @@ class ChatClientGUI:
         scr_w = self.root.winfo_screenwidth()
         scr_h = self.root.winfo_screenheight()
 
-        min_w = min(req_w + int(24 * dpi_scale), int(scr_w * 0.94))
-        min_h = min(max(req_h, int(500 * dpi_scale)), int(scr_h * 0.88))
-        init_w = min(max(min_w, int(920 * dpi_scale)), int(scr_w * 0.94))
-        init_h = min(max(min_h, int(620 * dpi_scale)), int(scr_h * 0.88))
+        min_w = min(req_w + int(16 * dpi_scale), int(scr_w * 0.92))
+        min_h = min(max(req_h, int(520 * dpi_scale)), int(scr_h * 0.80))
+        init_w = min(max(min_w, int(1120 * dpi_scale)), int(scr_w * 0.94))
+        init_h = min(max(min_h, int(700 * dpi_scale)), int(scr_h * 0.88))
 
         self.root.minsize(min_w, min_h)
         self.root.geometry(f"{init_w}x{init_h}")
 
+    def toggle_fullscreen(self, _event=None) -> None:
+        """Bật / tắt chế độ toàn màn hình (F11 hoặc nút ⛶ Toàn màn hình)."""
+        self._is_fullscreen = not self._is_fullscreen
+        self.root.attributes("-fullscreen", self._is_fullscreen)
+        if self._is_fullscreen:
+            self.fullscreen_btn.configure(text="🗗 Thoát toàn màn hình")
+        else:
+            self.fullscreen_btn.configure(text="⛶ Toàn màn hình")
+
+    def exit_fullscreen(self, _event=None) -> None:
+        if self._is_fullscreen:
+            self.toggle_fullscreen()
+
     def _bind_events(self) -> None:
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.root.bind("<F11>", self.toggle_fullscreen)
+        self.root.bind("<Escape>", self.exit_fullscreen)
         self.input_text.bind("<Return>", self._on_enter_pressed)
         self.input_text.bind("<Shift-Return>", lambda _e: None)
         self.input_text.bind("<KeyRelease>", lambda _e: self._update_byte_counter())
@@ -984,9 +1028,9 @@ class ChatClientGUI:
         byte_len = measure_chat_bytes(self._get_input_content())
         self.byte_counter_var.set(f"{byte_len:,} / {MAX_SIZE:,} byte")
         if byte_len > MAX_SIZE:
-            self.byte_counter_label.configure(fg=DC_RED_TEXT, font=("Consolas", 9, "bold"))
+            self.byte_counter_label.configure(fg=DC_RED_TEXT, font=("Consolas", 10, "bold"))
         else:
-            self.byte_counter_label.configure(fg=DC_TEXT_FAINT, font=("Consolas", 9))
+            self.byte_counter_label.configure(fg=DC_TEXT_FAINT, font=("Consolas", 10))
 
     def _refresh_ui_state(self, endpoint: str = "") -> None:
         self.user_badge_name_var.set(self.active_username)
@@ -1507,9 +1551,10 @@ class ChatClientGUI:
             dlg.configure(bg=DC_SIDEBAR_BG)
             dlg.transient(self.root)
             dpi_scale = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
-            dlg.geometry(f"{int(460 * dpi_scale)}x{int(420 * dpi_scale)}")
+            dlg.geometry(f"{int(540 * dpi_scale)}x{int(480 * dpi_scale)}")
+            enable_windows_dark_titlebar(dlg)
             self._members_dialog = dlg
-            self._members_body_frame = tk.Frame(dlg, bg=DC_SIDEBAR_BG, padx=14, pady=12)
+            self._members_body_frame = tk.Frame(dlg, bg=DC_SIDEBAR_BG, padx=16, pady=14)
             self._members_body_frame.pack(fill="both", expand=True)
 
         assert self._members_dialog is not None and self._members_body_frame is not None
@@ -1526,22 +1571,22 @@ class ChatClientGUI:
             text=f"DANH SÁCH THÀNH VIÊN #{room.upper()} ({len(members)})",
             bg=DC_SIDEBAR_BG,
             fg=DC_TEXT_BRIGHT,
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 12, "bold"),
             anchor="w",
-        ).pack(fill="x", pady=(0, 8))
+        ).pack(fill="x", pady=(0, 10))
 
         list_card = tk.Frame(
             self._members_body_frame,
             bg=DC_CHAT_BG,
             highlightbackground=DC_DIVIDER,
             highlightthickness=1,
-            padx=10,
-            pady=8,
+            padx=12,
+            pady=10,
         )
         list_card.pack(fill="both", expand=True)
 
         for member in members:
-            row = tk.Frame(list_card, bg=DC_CHAT_BG, pady=4)
+            row = tk.Frame(list_card, bg=DC_CHAT_BG, pady=5)
             row.pack(fill="x")
             status_icon = "🟢 Đang ở phòng" if member in online_set else "⚪ Đã tham gia"
             role_icon = "👑 Admin" if (owner and member == owner) else "Thành viên"
@@ -1550,7 +1595,7 @@ class ChatClientGUI:
                 text=f"{member}  —  {role_icon} ({status_icon})",
                 bg=DC_CHAT_BG,
                 fg=DC_TEXT_BRIGHT if member in online_set else DC_TEXT_MUTED,
-                font=("Segoe UI", 9, "bold" if member == owner else "normal"),
+                font=("Segoe UI", 11, "bold" if member == owner else "normal"),
                 anchor="w",
             ).pack(side="left", fill="x", expand=True)
 
@@ -1568,29 +1613,29 @@ class ChatClientGUI:
                 text=f"YÊU CẦU XIN VÀO PHÒNG ({len(pending)})",
                 bg=DC_SIDEBAR_BG,
                 fg=DC_GOLD,
-                font=("Segoe UI", 9, "bold"),
+                font=("Segoe UI", 11, "bold"),
                 anchor="w",
-            ).pack(fill="x", pady=(10, 4))
+            ).pack(fill="x", pady=(12, 6))
 
             req_card = tk.Frame(
                 self._members_body_frame,
                 bg=DC_USERBAR_BG,
                 highlightbackground=DC_GOLD,
                 highlightthickness=1,
-                padx=10,
-                pady=6,
+                padx=12,
+                pady=8,
             )
             req_card.pack(fill="x")
 
             for req_user in pending:
-                rrow = tk.Frame(req_card, bg=DC_USERBAR_BG, pady=3)
+                rrow = tk.Frame(req_card, bg=DC_USERBAR_BG, pady=4)
                 rrow.pack(fill="x")
                 tk.Label(
                     rrow,
                     text=f"🔔 {req_user} xin vào #{room}",
                     bg=DC_USERBAR_BG,
                     fg=DC_GOLD,
-                    font=("Segoe UI", 9, "bold"),
+                    font=("Segoe UI", 11, "bold"),
                 ).pack(side="left", fill="x", expand=True)
 
                 ttk.Button(
