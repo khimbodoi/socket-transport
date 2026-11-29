@@ -444,13 +444,17 @@ class RoundedPanel(tk.Canvas):
         self.bind("<Configure>", self._on_configure, add="+")
 
     def _on_inner_configure(self, event: tk.Event) -> None:
-        want_h = event.height + 2 * self._pad
+        want_h = max(event.height, self.inner.winfo_reqheight()) + 2 * self._pad
         if int(float(self.cget("height"))) != want_h:
             self.configure(height=want_h)
 
     def _on_configure(self, event: tk.Event) -> None:
         w, h = max(2, event.width), max(2, event.height)
         self.itemconfigure(self._window, width=max(1, w - 2 * self._pad))
+        want_h = self.inner.winfo_reqheight() + 2 * self._pad
+        if want_h > 2 and int(float(self.cget("height"))) != want_h:
+            self.configure(height=want_h)
+            h = want_h
         r = self._radius
         self.coords(self._shape, *_rounded_points(1, 1, w - 1, h - 1, (r, r, r, r)))
 
