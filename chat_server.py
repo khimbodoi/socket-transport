@@ -59,6 +59,7 @@ class IncomingFileState:
     expected_size: int
     total_chunks: int
     room: str
+    room_id: Optional[int] = None
     chunks: Dict[int, bytes] = field(default_factory=dict)
     received_bytes: int = 0
 
@@ -69,6 +70,7 @@ class ClientSession:
     addr: Tuple[str, int]
     username: str
     room: str = DEFAULT_ROOM
+    room_id: Optional[int] = None
     send_lock: threading.Lock = field(default_factory=threading.Lock)
     welcomed: bool = False
     incoming_files: Dict[str, IncomingFileState] = field(default_factory=dict)
@@ -319,49 +321,113 @@ class ChatRoomServer:
                 delivered += 1
         return delivered
 
+    def _validate_file_metadata_budget(
+        self,
+        file_id: str,
+        filename: str,
+        size: int,
+        total_chunks: int,
+        sender: str,
+        room: str,
+    ) -> None:
+        """Kiểm tra trước các phản hồi mở rộng file_start (gồm history=True) và file_saved nằm trong MAX_SIZE (D08)."""
+        encode_message(
+            make_message(
+                "file_start",
+                file_id="0" * 12,
+                filename=filename,
+                size=size,
+                total_chunks=total_chunks,
+                sender=sender,
+                room=room,
+                timestamp="23:59:59",
+                history=True,
+                msg_id=2**63 - 1,
+            )
+        )
+        encode_message(
+            make_message(
+                "file_saved",
+                file_id=file_id,
+                msg_id=2**63 - 1,
+                room=room,
+                timestamp="23:59:59",
+            )
+        )
+
+    def _set_session_room(
+        self,
+        session: ClientSession,
+        room: str,
+        room_id: Optional[int] = None,
+        clear_room_transfers: Optional[str] = None,
+    ) -> None:
+        resolved_id = room_id if room_id is not None else self.storage.get_room_id(room)
+        with self._lock:
+            session.room = room
+            session.room_id = resolved_id
+            if clear_room_transfers is not None:
+                stale = [
+                    fid
+                    for fid, st in session.incoming_files.items()
+                    if st.room == clear_room_transfers
+                ]
+                for fid in stale:
+                    session.incoming_files.pop(fid, None)
+
     def _replay_room_history(self, session: ClientSession, room: str) -> int:
         history = self.storage.get_recent_history(room, limit=HISTORY_REPLAY_LIMIT)
+        replayed = 0
         for item in history:
             mid = int(item["id"])
-            if item.get("recalled"):
-                self._send_to(
-                    session,
-                    make_message(
-                        "chat",
-                        text="",
+            # Kiểm tra lại trạng thái thu hồi mới nhất trong DB để giảm cửa sổ tranh chấp D06
+            is_recalled = bool(item.get("recalled")) or self.storage.is_message_recalled(mid)
+            try:
+                if is_recalled:
+                    self._send_to(
+                        session,
+                        make_message(
+                            "chat",
+                            text="",
+                            sender=str(item["sender"]),
+                            room=room,
+                            timestamp=str(item["timestamp"]),
+                            history=True,
+                            msg_id=mid,
+                            recalled=True,
+                        ),
+                    )
+                elif item["msg_type"] == "chat":
+                    self._send_to(
+                        session,
+                        make_message(
+                            "chat",
+                            text=str(item["content"]),
+                            sender=str(item["sender"]),
+                            room=room,
+                            timestamp=str(item["timestamp"]),
+                            history=True,
+                            msg_id=mid,
+                        ),
+                    )
+                elif item["msg_type"] == "file" and isinstance(item["file_data"], bytes):
+                    self._stream_file_to_sessions(
+                        targets=[session],
+                        filename=str(item["content"]),
+                        file_bytes=item["file_data"],
                         sender=str(item["sender"]),
                         room=room,
                         timestamp=str(item["timestamp"]),
-                        history=True,
                         msg_id=mid,
-                        recalled=True,
-                    ),
+                        is_history=True,
+                    )
+                replayed += 1
+            except ProtocolError as err:
+                # Bản ghi lịch sử cũ không hợp lệ/quá khổ không được làm đứt toàn bộ phiên phát lại (D08)
+                self._log(
+                    f"[HISTORY SKIP #{room} id={mid}] Bỏ qua bản ghi không hợp lệ khi phát lại: {err}"
                 )
-            elif item["msg_type"] == "chat":
-                self._send_to(
-                    session,
-                    make_message(
-                        "chat",
-                        text=str(item["content"]),
-                        sender=str(item["sender"]),
-                        room=room,
-                        timestamp=str(item["timestamp"]),
-                        history=True,
-                        msg_id=mid,
-                    ),
-                )
-            elif item["msg_type"] == "file" and isinstance(item["file_data"], bytes):
-                self._stream_file_to_sessions(
-                    targets=[session],
-                    filename=str(item["content"]),
-                    file_bytes=item["file_data"],
-                    sender=str(item["sender"]),
-                    room=room,
-                    timestamp=str(item["timestamp"]),
-                    msg_id=mid,
-                    is_history=True,
-                )
-        return len(history)
+        return replayed
 
     def _enter_room(
         self,
@@ -423,17 +489,20 @@ class ChatRoomServer:
             return
 
         target_room = str(res["room"])
+        target_room_id = int(res["room_id"])
         is_new_room = bool(res["is_new"])
         owner = str(res["owner"])
         room_priv = bool(res["is_private"])
         old_room = session.room
 
-        if not initial and old_room == target_room:
+        if not initial and old_room == target_room and session.room_id == target_room_id:
             self._send_room_list_to(session)
             return
 
         if not initial and old_room != target_room:
-            session.room = target_room
+            self._set_session_room(
+                session, target_room, target_room_id, clear_room_transfers=old_room
+            )
             self._broadcast_room_json(
                 old_room,
                 make_message(
@@ -446,7 +515,7 @@ class ChatRoomServer:
                 exclude_sock=session.sock,
             )
         else:
-            session.room = target_room
+            self._set_session_room(session, target_room, target_room_id)
 
         if is_new_room:
             mode_tag = "PRIVATE 🔒" if room_priv else "PUBLIC 🌐"
@@ -591,8 +660,19 @@ class ChatRoomServer:
 
         target_sess = self._find_session_by_username(clean_target)
         was_in_room = target_sess is not None and target_sess.room == norm_room
-        if was_in_room and target_sess is not None:
-            target_sess.room = DEFAULT_ROOM
+        if target_sess is not None:
+            if was_in_room:
+                self._set_session_room(
+                    target_sess, DEFAULT_ROOM, clear_room_transfers=norm_room
+                )
+            else:
+                with self._lock:
+                    for fid in [
+                        k
+                        for k, v in target_sess.incoming_files.items()
+                        if v.room == norm_room
+                    ]:
+                        target_sess.incoming_files.pop(fid, None)
 
         # Thông báo cho các thành viên còn lại trong phòng (bao gồm cả Admin)
         self._broadcast_room_json(
@@ -650,7 +730,7 @@ class ChatRoomServer:
 
         was_in_room = session.room == norm_room
         if was_in_room:
-            session.room = DEFAULT_ROOM
+            self._set_session_room(session, DEFAULT_ROOM, clear_room_transfers=norm_room)
 
         self._broadcast_room_json(
             norm_room,
@@ -702,8 +782,11 @@ class ChatRoomServer:
 
         evicted = self._room_sessions(norm_room)
         evicted_socks = {s.sock for s in evicted}
+        lobby_id = self.storage.get_room_id(DEFAULT_ROOM)
         for s in evicted:
-            s.room = DEFAULT_ROOM
+            self._set_session_room(
+                s, DEFAULT_ROOM, lobby_id, clear_room_transfers=norm_room
+            )
             self.storage.set_user_last_room(s.username, DEFAULT_ROOM)
 
         self._sync_room_list_all()
@@ -754,7 +837,8 @@ class ChatRoomServer:
             )
             return
 
-        transfer = session.incoming_files.get(file_id)
+        with self._lock:
+            transfer = session.incoming_files.get(file_id)
         if transfer is None:
             self._send_to(
                 session,
@@ -767,7 +851,8 @@ class ChatRoomServer:
             return
 
         if transfer.received_bytes + len(chunk_data) > MAX_FILE_SIZE:
-            session.incoming_files.pop(file_id, None)
+            with self._lock:
+                session.incoming_files.pop(file_id, None)
             self._send_to(
                 session,
                 make_message(
@@ -786,17 +871,23 @@ class ChatRoomServer:
         )
 
     def _finalize_incoming_file(self, session: ClientSession, file_id: str) -> None:
-        transfer = session.incoming_files.pop(file_id, None)
+        with self._lock:
+            transfer = session.incoming_files.pop(file_id, None)
+            current_room = session.room
+            current_room_id = session.room_id
         if transfer is None:
             return
 
-        room_info = self.storage.get_room_info_and_members(transfer.room)
-        if (room_info is None or session.room != transfer.room
-                or session.username not in room_info["members"]):
+        if current_room != transfer.room or (
+            transfer.room_id is not None and current_room_id != transfer.room_id
+        ):
             self._send_to(
                 session,
-                make_message("error", code="FILE_ROOM_CHANGED",
-                             message="Đã hủy file vì bạn không còn ở phòng gửi ban đầu."),
+                make_message(
+                    "error",
+                    code="FILE_ROOM_CHANGED",
+                    message="Đã hủy file vì bạn không còn ở phòng gửi ban đầu.",
+                ),
             )
             return
 
@@ -824,14 +915,44 @@ class ChatRoomServer:
             )
             return
 
+        # Kiểm tra phản hồi file_start mở rộng + file_saved nằm trong giới hạn frame trước khi lưu DB (D08)
+        try:
+            self._validate_file_metadata_budget(
+                file_id=transfer.file_id,
+                filename=transfer.filename,
+                size=len(assembled),
+                total_chunks=transfer.total_chunks,
+                sender=session.username,
+                room=transfer.room,
+            )
+        except ProtocolError:
+            self._send_to(
+                session,
+                make_message(
+                    "error",
+                    code="FILE_METADATA_TOO_LARGE",
+                    message="Thông tin tệp quá lớn sau khi thêm metadata người gửi/phòng.",
+                ),
+            )
+            return
+
         ts = now_hhmmss()
-        msg_id = self.storage.save_file(
+        # Kiểm tra quyền thành viên + tồn tại phòng (đúng room_id) nguyên tử cùng thao tác ghi DB (D04/D05)
+        msg_id, err_msg = self.storage.save_file_if_allowed(
             room=transfer.room,
             sender=session.username,
             filename=transfer.filename,
             file_bytes=assembled,
             timestamp=ts,
+            expected_room_id=transfer.room_id,
         )
+        if msg_id is None:
+            self._send_to(
+                session,
+                make_message("error", code="FILE_ROOM_CHANGED", message=err_msg),
+            )
+            return
+
         self._send_to(
             session,
             make_message(
@@ -896,23 +1017,25 @@ class ChatRoomServer:
                     continue
 
                 if msg_type == "hello":
-                    if session.welcomed:
-                        self._send_to(session, make_message(
-                            "error", code="ALREADY_HELLO",
-                            message="Không thể đổi tên trong cùng phiên. Hãy kết nối lại."))
+                    assigned = self._register_username(session, msg["username"].strip())
+                    if assigned is None:
+                        self._send_to(
+                            session,
+                            make_message(
+                                "error",
+                                code="ALREADY_HELLO",
+                                message="Không thể đổi tên trong cùng phiên. Hãy kết nối lại.",
+                            ),
+                        )
                         continue
-                    session.username = self._unique_username(
-                        msg["username"].strip(), conn
-                    )
-                    session.welcomed = True
                     explicit_room = normalize_room_name(msg.get("room", ""))
                     desired_room = explicit_room or self.storage.get_user_last_room(
-                        session.username
+                        assigned
                     )
-                    self._send_to(session, make_message("hello", username=session.username))
+                    self._send_to(session, make_message("hello", username=assigned))
                     self._enter_room(session, desired_room, is_private=False, initial=True)
                     self._log(
-                        f"[HELLO] Đăng ký '{session.username}' vào phòng #{session.room}"
+                        f"[HELLO] Đăng ký '{assigned}' vào phòng #{session.room}"
                     )
 
                 elif msg_type == "join_room":
@@ -966,7 +1089,9 @@ class ChatRoomServer:
                 elif msg_type == "chat":
                     content = msg["text"]
                     ts = now_hhmmss()
-                    room = session.room
+                    with self._lock:
+                        room = session.room
+                        room_id = session.room_id
                     outgoing = make_message(
                         "chat", text=content, sender=session.username,
                         room=room, timestamp=ts, msg_id=2**63 - 1,
@@ -980,9 +1105,22 @@ class ChatRoomServer:
                             "error", code="MESSAGE_TOO_LARGE",
                             message="Tin nhắn quá lớn sau khi thêm thông tin người gửi/phòng."))
                         continue
-                    msg_id = self.storage.save_chat(
-                        room=room, sender=session.username, text=content, timestamp=ts
+                    # Kiểm tra phòng còn tồn tại đúng phiên bản & người gửi còn quyền ghi (D04/D05)
+                    msg_id, err_msg = self.storage.save_chat_if_allowed(
+                        room=room,
+                        sender=session.username,
+                        text=content,
+                        timestamp=ts,
+                        expected_room_id=room_id,
                     )
+                    if msg_id is None:
+                        self._send_to(
+                            session,
+                            make_message(
+                                "error", code="ROOM_ACCESS_REVOKED", message=err_msg
+                            ),
+                        )
+                        continue
                     outgoing["msg_id"] = msg_id
                     recipients = self._broadcast_room_json(
                         room,
@@ -995,15 +1133,40 @@ class ChatRoomServer:
 
                 elif msg_type == "file_start":
                     fid = msg["file_id"]
-                    session.incoming_files[fid] = IncomingFileState(
-                        file_id=fid,
-                        filename=msg["filename"],
-                        expected_size=msg["size"],
-                        total_chunks=msg["total_chunks"],
-                        room=session.room,
-                    )
+                    with self._lock:
+                        room = session.room
+                        room_id = session.room_id
+                    # Kiểm tra sớm ngân sách frame mở rộng cho file_start/history/file_saved (D08)
+                    try:
+                        self._validate_file_metadata_budget(
+                            file_id=fid,
+                            filename=msg["filename"],
+                            size=msg["size"],
+                            total_chunks=msg["total_chunks"],
+                            sender=session.username,
+                            room=room,
+                        )
+                    except ProtocolError:
+                        self._send_to(
+                            session,
+                            make_message(
+                                "error",
+                                code="FILE_METADATA_TOO_LARGE",
+                                message="Thông tin tệp vượt giới hạn frame sau khi thêm metadata.",
+                            ),
+                        )
+                        continue
+                    with self._lock:
+                        session.incoming_files[fid] = IncomingFileState(
+                            file_id=fid,
+                            filename=msg["filename"],
+                            expected_size=msg["size"],
+                            total_chunks=msg["total_chunks"],
+                            room=room,
+                            room_id=room_id,
+                        )
                     self._log(
-                        f"[FILE START] {session.username} (#{session.room}) bắt đầu gửi "
+                        f"[FILE START] {session.username} (#{room}) bắt đầu gửi "
                         f"'{msg['filename']}' ({msg['size']:,}B, {msg['total_chunks']} mảnh)"
                     )
 
@@ -1074,17 +1237,25 @@ class ChatRoomServer:
                     exclude_sock=conn,
                 )
 
-    def _unique_username(self, desired: str, sock: socket.socket) -> str:
+    def _register_username(self, session: ClientSession, desired: str) -> Optional[str]:
+        """Giữ chỗ tên hiển thị và đánh dấu phiên welcomed nguyên tử trong cùng vùng khóa (D02)."""
         with self._lock:
+            if session.welcomed:
+                return None
             taken = {
-                s.username for k, s in self._clients.items() if k is not sock and s.welcomed
+                s.username
+                for k, s in self._clients.items()
+                if k is not session.sock and s.welcomed
             }
-        if desired not in taken:
-            return desired
-        idx = 2
-        while f"{desired} ({idx})" in taken:
-            idx += 1
-        return f"{desired} ({idx})"
+            chosen = desired
+            if chosen in taken:
+                idx = 2
+                while f"{desired} ({idx})" in taken:
+                    idx += 1
+                chosen = f"{desired} ({idx})"
+            session.username = chosen
+            session.welcomed = True
+            return chosen
 
     @staticmethod
     def _close_socket(sock: socket.socket) -> None:

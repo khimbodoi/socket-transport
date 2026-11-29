@@ -1,13 +1,10 @@
-"""Giao diện người dùng (GUI Client) cho Đồ án Socket TCP - Phần của Minh Khang.
+"""Giao diện người dùng (GUI Client) phong cách Discord cho Đồ án Socket TCP — Phần của Minh Khang.
 
 Đầy đủ các tính năng nâng cao:
-1. Phòng Public / Private & Phân quyền Admin:
-   - Tích chọn '🔒 Phòng riêng tư (Private)' khi tạo phòng mới -> người khác bấm vào phải chờ Admin duyệt.
-   - Admin nhận thông báo xin vào phòng trực tiếp kèm nút '✅ Duyệt' / '❌ Từ chối'.
-   - Nút '👥 Thành viên' (hoặc gõ '///' vào ô chat) để xem danh sách thành viên; Admin có nút '🚫 Kick' từng người.
-   - Thành viên thường có nút '🚪 Rời phòng'; Admin có nút '🗑️ Xóa phòng' giải tán cho tất cả.
-2. Gửi File / Hình ảnh nhị phân (bytes): Truyền mảnh nhị phân qua socket, xem trước ảnh trực tiếp & nút tải về.
-3. Lịch sử SQLite & Thu hồi tin nhắn ('↩ Thu hồi'): Đồng bộ xóa nội dung/ảnh tại chỗ theo thời gian thực.
+1. Giao diện tối phong cách Discord (Server Rail, Thanh kênh bên trái, Khung chat tối, Thẻ người dùng góc dưới trái).
+2. Phòng Public / Private & Phân quyền Admin (duyệt yêu cầu trực tiếp, xem thành viên `///`, Kick, Rời/Xóa phòng).
+3. Gửi File / Hình ảnh nhị phân (bytes): Truyền mảnh nhị phân qua socket, xem trước ảnh trực tiếp & nút tải về.
+4. Lịch sử SQLite, Hàng đợi gửi nền (D07) & Thu hồi tin nhắn chống ghi đè lịch sử đến muộn (D06).
 
 Chạy chương trình:
     py gui_client.py --name "Minh Khang"
@@ -56,6 +53,30 @@ except Exception:
 
 POLL_INTERVAL_MS = 40
 MAX_PREVIEW_DIM = 240
+
+# Bảng màu Dark Mode chuẩn phong cách Discord
+DC_RAIL_BG = "#1E1F22"
+DC_SIDEBAR_BG = "#2B2D31"
+DC_USERBAR_BG = "#232428"
+DC_CHAT_BG = "#313338"
+DC_INPUT_BG = "#383A40"
+DC_HOVER_BG = "#404249"
+DC_DIVIDER = "#1F2023"
+DC_TEXT_BRIGHT = "#F2F3F5"
+DC_TEXT_BODY = "#DBDEE1"
+DC_TEXT_MUTED = "#949BA4"
+DC_TEXT_FAINT = "#80848E"
+DC_BLURPLE = "#5865F2"
+DC_BLURPLE_HOVER = "#4752C4"
+DC_GREEN = "#23A55A"
+DC_GREEN_BTN = "#248046"
+DC_GREEN_HOVER = "#1A6334"
+DC_RED_BTN = "#DA373C"
+DC_RED_HOVER = "#A12828"
+DC_RED_TEXT = "#F23F43"
+DC_GOLD = "#F0B232"
+DC_PURPLE = "#C084FC"
+DC_CYAN = "#00A8FC"
 
 
 def now_hhmmss() -> str:
@@ -127,7 +148,7 @@ class PendingFileDownload:
 
 
 class ChatClientGUI:
-    """Cửa sổ giao diện Chat đa phòng (Public/Private, Admin Kick/Duyệt), File nhị phân, SQLite & Thu hồi."""
+    """Cửa sổ giao diện Chat phong cách Discord — Đa phòng, File nhị phân, SQLite & Thu hồi."""
 
     def __init__(
         self,
@@ -139,7 +160,7 @@ class ChatClientGUI:
     ) -> None:
         self.root = root
         self.root.title("TCP Socket Chat — Đồ án Mạng máy tính")
-        self.root.configure(bg="#F1F5F9")
+        self.root.configure(bg=DC_RAIL_BG)
 
         self.client = SocketClient()
         self._session_ready = False
@@ -160,7 +181,11 @@ class ChatClientGUI:
         self._incoming_files: Dict[str, PendingFileDownload] = {}
         self._outgoing_files: Dict[str, Tuple[str, bytes]] = {}
         self._rendered_meta: Dict[int, Dict[str, object]] = {}
+        # Lưu các msg_id đã nhận sự kiện thu hồi kể cả khi lịch sử đến muộn (D06)
+        self._recalled_ids: Set[int] = set()
         self._widget_refs: List[object] = []
+        self._msg_widget_refs: Dict[int, List[object]] = {}
+        self._poll_after_id: Optional[str] = None
 
         self._members_dialog: Optional[tk.Toplevel] = None
         self._members_body_frame: Optional[tk.Frame] = None
@@ -172,6 +197,7 @@ class ChatClientGUI:
         self.new_room_var = tk.StringVar()
         self.new_room_private_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="● Chưa kết nối")
+        self.user_badge_name_var = tk.StringVar(value=initial_name)
         self.room_banner_var = tk.StringVar()
         self.byte_counter_var = tk.StringVar()
 
@@ -184,176 +210,385 @@ class ChatClientGUI:
         self._update_byte_counter()
 
         self.append_system_log(
-            "Sẵn sàng. Bấm 'Kết nối' để đồng bộ phòng. Gõ '///' hoặc bấm '👥 Thành viên' để kiểm tra thành viên nhóm."
+            "Sẵn sàng. Bấm 'Kết nối' để đồng bộ kênh. Gõ '///' hoặc bấm '👥 Thành viên' để kiểm tra thành viên nhóm."
         )
-        self.root.after(POLL_INTERVAL_MS, self._poll_network_events)
+        self._poll_after_id = self.root.after(POLL_INTERVAL_MS, self._poll_network_events)
 
     def _setup_styles(self) -> None:
         style = ttk.Style(self.root)
-        if "vista" in style.theme_names():
-            style.theme_use("vista")
-        elif "clam" in style.theme_names():
+        # Dùng theme 'clam' để hỗ trợ tùy biến màu tối (Dark Mode) đầy đủ trên Windows
+        if "clam" in style.theme_names():
             style.theme_use("clam")
 
-        style.configure("Field.TLabel", background="#FFFFFF", foreground="#334155", font=("Segoe UI", 9))
-        style.configure("SidebarTitle.TLabel", background="#FFFFFF", foreground="#0F172A", font=("Segoe UI", 9, "bold"))
-        style.configure("SidebarCheck.TCheckbutton", background="#FFFFFF", foreground="#334155", font=("Segoe UI", 9))
-        style.configure("Hint.TLabel", background="#F1F5F9", foreground="#64748B", font=("Segoe UI", 9))
-        style.configure("Action.TButton", font=("Segoe UI", 9, "bold"), padding=(12, 4))
-        style.configure("Secondary.TButton", font=("Segoe UI", 9), padding=(8, 3))
-        style.configure("Danger.TButton", foreground="#B91C1C", font=("Segoe UI", 9, "bold"), padding=(8, 2))
-        style.configure("Approve.TButton", foreground="#15803D", font=("Segoe UI", 8, "bold"), padding=(6, 1))
-        style.configure("Reject.TButton", foreground="#B91C1C", font=("Segoe UI", 8, "bold"), padding=(6, 1))
-        style.configure("Inline.TButton", font=("Segoe UI", 8), padding=(5, 1))
+        style.configure("Field.TLabel", background=DC_USERBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 9, "bold"))
+        style.configure("SidebarLabel.TLabel", background=DC_SIDEBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 8, "bold"))
+        style.configure("SidebarCardLabel.TLabel", background=DC_USERBAR_BG, foreground=DC_TEXT_MUTED, font=("Segoe UI", 8, "bold"))
+        style.configure("Hint.TLabel", background=DC_CHAT_BG, foreground=DC_TEXT_FAINT, font=("Segoe UI", 8))
+
+        style.configure(
+            "Dark.TEntry",
+            fieldbackground=DC_RAIL_BG,
+            foreground=DC_TEXT_BRIGHT,
+            insertcolor=DC_TEXT_BRIGHT,
+            bordercolor=DC_DIVIDER,
+            lightcolor=DC_DIVIDER,
+            darkcolor=DC_DIVIDER,
+            padding=(6, 4),
+        )
+        style.map(
+            "Dark.TEntry",
+            fieldbackground=[("disabled", "#26282C"), ("focus", "#18191C")],
+            foreground=[("disabled", DC_TEXT_FAINT)],
+            bordercolor=[("focus", DC_BLURPLE)],
+        )
+
+        style.configure(
+            "SidebarCheck.TCheckbutton",
+            background=DC_USERBAR_BG,
+            foreground=DC_TEXT_BODY,
+            indicatorcolor=DC_RAIL_BG,
+            font=("Segoe UI", 9),
+        )
+        style.map(
+            "SidebarCheck.TCheckbutton",
+            background=[("active", DC_USERBAR_BG)],
+            foreground=[("active", DC_TEXT_BRIGHT)],
+            indicatorcolor=[("selected", DC_BLURPLE)],
+        )
+
+        # Nút chính màu Blurple thương hiệu Discord
+        style.configure(
+            "Action.TButton",
+            background=DC_BLURPLE,
+            foreground="#FFFFFF",
+            bordercolor=DC_BLURPLE,
+            lightcolor=DC_BLURPLE,
+            darkcolor=DC_BLURPLE,
+            focusthickness=0,
+            font=("Segoe UI", 9, "bold"),
+            padding=(12, 5),
+        )
+        style.map(
+            "Action.TButton",
+            background=[("disabled", "#424678"), ("pressed", "#3C45A5"), ("active", DC_BLURPLE_HOVER)],
+            foreground=[("disabled", "#949BA4")],
+            bordercolor=[("disabled", "#424678"), ("active", DC_BLURPLE_HOVER)],
+        )
+
+        # Nút phụ màu xám tối Discord
+        style.configure(
+            "Secondary.TButton",
+            background="#4E5058",
+            foreground=DC_TEXT_BRIGHT,
+            bordercolor="#4E5058",
+            lightcolor="#4E5058",
+            darkcolor="#4E5058",
+            focusthickness=0,
+            font=("Segoe UI", 9),
+            padding=(9, 4),
+        )
+        style.map(
+            "Secondary.TButton",
+            background=[("disabled", "#383A40"), ("pressed", "#3F4147"), ("active", "#6D6F78")],
+            foreground=[("disabled", "#6D6F78")],
+            bordercolor=[("disabled", "#383A40"), ("active", "#6D6F78")],
+        )
+
+        # Nút nguy hiểm màu đỏ Discord (Ngắt kết nối / Xóa phòng)
+        style.configure(
+            "Danger.TButton",
+            background=DC_RED_BTN,
+            foreground="#FFFFFF",
+            bordercolor=DC_RED_BTN,
+            lightcolor=DC_RED_BTN,
+            darkcolor=DC_RED_BTN,
+            focusthickness=0,
+            font=("Segoe UI", 9, "bold"),
+            padding=(9, 4),
+        )
+        style.map(
+            "Danger.TButton",
+            background=[("disabled", "#5C2A2D"), ("pressed", "#8E2225"), ("active", DC_RED_HOVER)],
+            foreground=[("disabled", "#949BA4")],
+            bordercolor=[("disabled", "#5C2A2D"), ("active", DC_RED_HOVER)],
+        )
+
+        # Nút nội tuyến (Duyệt / Từ chối / Lưu / Thu hồi)
+        style.configure(
+            "Approve.TButton",
+            background=DC_GREEN_BTN,
+            foreground="#FFFFFF",
+            bordercolor=DC_GREEN_BTN,
+            focusthickness=0,
+            font=("Segoe UI", 8, "bold"),
+            padding=(7, 2),
+        )
+        style.map(
+            "Approve.TButton",
+            background=[("disabled", "#2B4635"), ("active", DC_GREEN_HOVER)],
+            foreground=[("disabled", "#80848E")],
+        )
+
+        style.configure(
+            "Reject.TButton",
+            background=DC_RED_BTN,
+            foreground="#FFFFFF",
+            bordercolor=DC_RED_BTN,
+            focusthickness=0,
+            font=("Segoe UI", 8, "bold"),
+            padding=(7, 2),
+        )
+        style.map(
+            "Reject.TButton",
+            background=[("disabled", "#5C2A2D"), ("active", DC_RED_HOVER)],
+            foreground=[("disabled", "#80848E")],
+        )
+
+        style.configure(
+            "Inline.TButton",
+            background="#404249",
+            foreground=DC_TEXT_BODY,
+            bordercolor="#4E5058",
+            focusthickness=0,
+            font=("Segoe UI", 8),
+            padding=(6, 1),
+        )
+        style.map(
+            "Inline.TButton",
+            background=[("disabled", "#313338"), ("active", "#5865F2")],
+            foreground=[("active", "#FFFFFF")],
+        )
+
+        style.configure(
+            "Discord.Vertical.TScrollbar",
+            troughcolor=DC_SIDEBAR_BG,
+            background="#1A1B1E",
+            bordercolor=DC_SIDEBAR_BG,
+            arrowcolor=DC_TEXT_MUTED,
+            gripcount=0,
+        )
+        style.map(
+            "Discord.Vertical.TScrollbar",
+            background=[("active", "#4E5058")],
+        )
+
+    def _draw_server_rail_icon(self) -> None:
+        c = self._rail_canvas
+        c.delete("all")
+        # Thanh trắng bên trái biểu thị server đang active (đặc trưng Discord)
+        c.create_rectangle(0, 12, 4, 42, fill="#FFFFFF", outline="")
+        # Biểu tượng server hình vuông bo góc màu Blurple
+        c.create_oval(10, 6, 50, 46, fill=DC_BLURPLE, outline="")
+        c.create_rectangle(18, 6, 42, 46, fill=DC_BLURPLE, outline="")
+        c.create_rectangle(10, 14, 50, 38, fill=DC_BLURPLE, outline="")
+        c.create_text(30, 26, text="ST", fill="#FFFFFF", font=("Segoe UI", 12, "bold"))
+
+    def _draw_user_avatar(self, dot_color: str) -> None:
+        c = self._avatar_canvas
+        c.delete("all")
+        letter = (self.active_username.strip()[:1] or "U").upper()
+        c.create_oval(2, 2, 34, 34, fill=DC_BLURPLE, outline="")
+        c.create_text(18, 18, text=letter, fill="#FFFFFF", font=("Segoe UI", 11, "bold"))
+        # Chấm trạng thái online/connecting/offline góc dưới phải avatar
+        c.create_oval(23, 23, 35, 35, fill=DC_USERBAR_BG, outline="")
+        c.create_oval(25, 25, 33, 33, fill=dot_color, outline="")
 
     def _build_layout(self) -> None:
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(1, weight=1)
 
-        # 1. Thanh kết nối trên cùng
-        top_card = tk.Frame(
-            self.root,
-            bg="#FFFFFF",
-            highlightbackground="#CBD5E1",
-            highlightthickness=1,
-            padx=12,
-            pady=10,
-        )
-        top_card.grid(row=0, column=0, sticky="ew", padx=12, pady=(12, 6))
-        top_card.columnconfigure(5, weight=1)
+        # 1. Thanh kết nối trên cùng (Discord Dark Header Bar)
+        top_bar = tk.Frame(self.root, bg=DC_USERBAR_BG, padx=12, pady=8)
+        top_bar.grid(row=0, column=0, sticky="ew")
+        top_bar.columnconfigure(5, weight=1)
 
-        ttk.Label(top_card, text="IP:", style="Field.TLabel").grid(
-            row=0, column=0, sticky="w", padx=(0, 4), pady=(0, 6)
+        ttk.Label(top_bar, text="IP:", style="Field.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 4)
         )
         self.host_entry = ttk.Entry(
-            top_card, textvariable=self.host_var, width=13, font=("Segoe UI", 9)
+            top_bar, textvariable=self.host_var, width=13, style="Dark.TEntry", font=("Segoe UI", 9)
         )
-        self.host_entry.grid(row=0, column=1, sticky="w", padx=(0, 10), pady=(0, 6))
+        self.host_entry.grid(row=0, column=1, sticky="w", padx=(0, 10))
 
-        ttk.Label(top_card, text="Port:", style="Field.TLabel").grid(
-            row=0, column=2, sticky="w", padx=(0, 4), pady=(0, 6)
+        ttk.Label(top_bar, text="PORT:", style="Field.TLabel").grid(
+            row=0, column=2, sticky="w", padx=(0, 4)
         )
         self.port_entry = ttk.Entry(
-            top_card, textvariable=self.port_var, width=7, font=("Segoe UI", 9)
+            top_bar, textvariable=self.port_var, width=7, style="Dark.TEntry", font=("Segoe UI", 9)
         )
-        self.port_entry.grid(row=0, column=3, sticky="w", padx=(0, 10), pady=(0, 6))
+        self.port_entry.grid(row=0, column=3, sticky="w", padx=(0, 10))
 
-        ttk.Label(top_card, text="Tên:", style="Field.TLabel").grid(
-            row=0, column=4, sticky="w", padx=(0, 4), pady=(0, 6)
+        ttk.Label(top_bar, text="TÊN:", style="Field.TLabel").grid(
+            row=0, column=4, sticky="w", padx=(0, 4)
         )
         self.name_entry = ttk.Entry(
-            top_card, textvariable=self.name_var, width=14, font=("Segoe UI", 9)
+            top_bar, textvariable=self.name_var, width=15, style="Dark.TEntry", font=("Segoe UI", 9)
         )
-        self.name_entry.grid(row=0, column=5, sticky="ew", padx=(0, 10), pady=(0, 6))
+        self.name_entry.grid(row=0, column=5, sticky="ew", padx=(0, 10))
 
         self.connect_btn = ttk.Button(
-            top_card,
+            top_bar,
             text="Kết nối",
             style="Action.TButton",
             command=self.toggle_connection,
         )
-        self.connect_btn.grid(row=0, column=6, sticky="ew", pady=(0, 6))
-
-        self.status_label = tk.Label(
-            top_card,
-            textvariable=self.status_var,
-            bg="#FFFFFF",
-            fg="#64748B",
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-        )
-        self.status_label.grid(row=1, column=0, columnspan=6, sticky="ew")
+        self.connect_btn.grid(row=0, column=6, sticky="e", padx=(0, 6))
 
         self.clear_btn = ttk.Button(
-            top_card,
+            top_bar,
             text="Xóa màn hình",
             style="Secondary.TButton",
             command=self.clear_chat_history,
         )
-        self.clear_btn.grid(row=1, column=6, sticky="ew")
+        self.clear_btn.grid(row=0, column=7, sticky="e")
 
-        # 2. Thân chính: Cột trái (Danh sách Phòng) + Cột phải (Khung Chat)
-        body_frame = tk.Frame(self.root, bg="#F1F5F9")
-        body_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=4)
-        body_frame.columnconfigure(1, weight=1)
-        body_frame.rowconfigure(0, weight=1)
+        # Đường ngăn mảnh phía dưới thanh trên
+        tk.Frame(self.root, bg=DC_DIVIDER, height=1).grid(row=0, column=0, sticky="sew")
 
-        sidebar_card = tk.Frame(
-            body_frame,
-            bg="#FFFFFF",
-            highlightbackground="#CBD5E1",
-            highlightthickness=1,
-            padx=10,
-            pady=10,
+        # 2. Thân chính kiểu Discord 3 cột: Rail Server | Sidebar Kênh | Khung Chat
+        workspace = tk.Frame(self.root, bg=DC_RAIL_BG)
+        workspace.grid(row=1, column=0, sticky="nsew")
+        workspace.columnconfigure(2, weight=1)
+        workspace.rowconfigure(0, weight=1)
+
+        # 2A. Cột 0: Server Rail ngoài cùng bên trái (#1E1F22)
+        rail = tk.Frame(workspace, bg=DC_RAIL_BG, width=60)
+        rail.grid(row=0, column=0, sticky="ns")
+        rail.grid_propagate(False)
+
+        self._rail_canvas = tk.Canvas(
+            rail, width=58, height=54, bg=DC_RAIL_BG, highlightthickness=0
         )
-        sidebar_card.grid(row=0, column=0, sticky="ns", padx=(0, 8))
-        sidebar_card.rowconfigure(1, weight=1)
+        self._rail_canvas.pack(pady=(10, 4))
+        self._draw_server_rail_icon()
 
-        ttk.Label(sidebar_card, text="PHÒNG CHAT", style="SidebarTitle.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 6)
+        tk.Frame(rail, bg="#35363C", height=2, width=32).pack(pady=6)
+
+        tk.Label(
+            rail,
+            text="TCP\nLAN",
+            bg=DC_RAIL_BG,
+            fg=DC_TEXT_FAINT,
+            font=("Consolas", 8, "bold"),
+            justify="center",
+        ).pack(pady=4)
+
+        # 2B. Cột 1: Sidebar Kênh & Thẻ Người dùng góc dưới (#2B2D31)
+        sidebar = tk.Frame(workspace, bg=DC_SIDEBAR_BG)
+        sidebar.grid(row=0, column=1, sticky="ns")
+        sidebar.rowconfigure(2, weight=1)
+
+        srv_hdr = tk.Frame(sidebar, bg=DC_SIDEBAR_BG, padx=12, pady=10)
+        srv_hdr.grid(row=0, column=0, sticky="ew")
+        tk.Label(
+            srv_hdr,
+            text="Socket Chat Server",
+            bg=DC_SIDEBAR_BG,
+            fg=DC_TEXT_BRIGHT,
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+        tk.Frame(sidebar, bg=DC_DIVIDER, height=1).grid(row=0, column=0, sticky="sew")
+
+        ttk.Label(sidebar, text="KÊNH VĂN BẢN", style="SidebarLabel.TLabel").grid(
+            row=1, column=0, sticky="w", padx=12, pady=(10, 4)
         )
 
         self.room_listbox = tk.Listbox(
-            sidebar_card,
-            width=22,
+            sidebar,
+            width=23,
             exportselection=False,
             activestyle="none",
-            bg="#F8FAFC",
-            fg="#0F172A",
-            selectbackground="#2563EB",
-            selectforeground="#FFFFFF",
+            bg=DC_SIDEBAR_BG,
+            fg=DC_TEXT_MUTED,
+            selectbackground=DC_HOVER_BG,
+            selectforeground=DC_TEXT_BRIGHT,
             font=("Segoe UI", 10),
             relief="flat",
-            highlightbackground="#E2E8F0",
-            highlightthickness=1,
+            bd=0,
+            highlightthickness=0,
         )
-        self.room_listbox.grid(row=1, column=0, sticky="nsew", pady=(0, 8))
+        self.room_listbox.grid(row=2, column=0, sticky="nsew", padx=8, pady=(0, 8))
 
-        ttk.Label(sidebar_card, text="Tạo / tham gia phòng:", style="Field.TLabel").grid(
-            row=2, column=0, sticky="w", pady=(0, 3)
+        # Hộp tạo / tham gia phòng mới
+        create_box = tk.Frame(sidebar, bg=DC_USERBAR_BG, padx=10, pady=8)
+        create_box.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 8))
+
+        ttk.Label(create_box, text="TẠO / THAM GIA KÊNH", style="SidebarCardLabel.TLabel").pack(
+            anchor="w", pady=(0, 4)
         )
         self.new_room_entry = ttk.Entry(
-            sidebar_card, textvariable=self.new_room_var, width=22, font=("Segoe UI", 9)
+            create_box,
+            textvariable=self.new_room_var,
+            width=21,
+            style="Dark.TEntry",
+            font=("Segoe UI", 9),
         )
-        self.new_room_entry.grid(row=3, column=0, sticky="ew", pady=(0, 4))
+        self.new_room_entry.pack(fill="x", pady=(0, 5))
 
         self.private_check = ttk.Checkbutton(
-            sidebar_card,
+            create_box,
             text="🔒 Phòng riêng tư (Private)",
             variable=self.new_room_private_var,
             style="SidebarCheck.TCheckbutton",
         )
-        self.private_check.grid(row=4, column=0, sticky="w", pady=(0, 6))
+        self.private_check.pack(anchor="w", pady=(0, 6))
 
         self.join_room_btn = ttk.Button(
-            sidebar_card,
+            create_box,
             text="+ Tạo / Tham gia",
             style="Secondary.TButton",
             command=self.create_or_join_room,
         )
-        self.join_room_btn.grid(row=5, column=0, sticky="ew")
+        self.join_room_btn.pack(fill="x")
 
-        chat_card = tk.Frame(
-            body_frame,
-            bg="#FFFFFF",
-            highlightbackground="#CBD5E1",
-            highlightthickness=1,
+        # Thanh User Profile góc dưới bên trái (đặc trưng Discord)
+        user_bar = tk.Frame(sidebar, bg=DC_USERBAR_BG, padx=10, pady=8)
+        user_bar.grid(row=4, column=0, sticky="ew")
+        user_bar.columnconfigure(1, weight=1)
+
+        self._avatar_canvas = tk.Canvas(
+            user_bar, width=36, height=36, bg=DC_USERBAR_BG, highlightthickness=0
         )
-        chat_card.grid(row=0, column=1, sticky="nsew")
-        chat_card.columnconfigure(0, weight=1)
-        chat_card.rowconfigure(1, weight=1)
+        self._avatar_canvas.grid(row=0, column=0, rowspan=2, padx=(0, 8))
+        self._draw_user_avatar(DC_TEXT_FAINT)
 
-        # Thanh tiêu đề phòng: tên phòng + nút Thành viên + nút Rời/Xóa phòng
-        self.banner = tk.Frame(chat_card, bg="#EFF6FF", padx=12, pady=6)
+        tk.Label(
+            user_bar,
+            textvariable=self.user_badge_name_var,
+            bg=DC_USERBAR_BG,
+            fg=DC_TEXT_BRIGHT,
+            font=("Segoe UI", 9, "bold"),
+            anchor="w",
+        ).grid(row=0, column=1, sticky="ew")
+
+        self.status_label = tk.Label(
+            user_bar,
+            textvariable=self.status_var,
+            bg=DC_USERBAR_BG,
+            fg=DC_TEXT_MUTED,
+            font=("Segoe UI", 8),
+            anchor="w",
+        )
+        self.status_label.grid(row=1, column=1, sticky="ew")
+
+        # 2C. Cột 2: Khu vực Chat chính (#313338)
+        chat_area = tk.Frame(workspace, bg=DC_CHAT_BG)
+        chat_area.grid(row=0, column=2, sticky="nsew")
+        chat_area.columnconfigure(0, weight=1)
+        chat_area.rowconfigure(1, weight=1)
+
+        # Thanh tiêu đề kênh trên khung chat
+        self.banner = tk.Frame(chat_area, bg=DC_CHAT_BG, padx=16, pady=9)
         self.banner.grid(row=0, column=0, columnspan=2, sticky="ew")
         self.banner.columnconfigure(0, weight=1)
 
         self.banner_label = tk.Label(
             self.banner,
             textvariable=self.room_banner_var,
-            bg="#EFF6FF",
-            fg="#1E40AF",
-            font=("Segoe UI", 9, "bold"),
+            bg=DC_CHAT_BG,
+            fg=DC_TEXT_BRIGHT,
+            font=("Segoe UI", 10, "bold"),
             anchor="w",
         )
         self.banner_label.grid(row=0, column=0, sticky="ew")
@@ -374,55 +609,70 @@ class ChatClientGUI:
         )
         self.room_action_btn.grid(row=0, column=2, sticky="e", padx=(6, 0))
 
+        tk.Frame(chat_area, bg=DC_DIVIDER, height=1).grid(
+            row=0, column=0, columnspan=2, sticky="sew"
+        )
+
+        # Nội dung tin nhắn
         self.chat_text = tk.Text(
-            chat_card,
+            chat_area,
             wrap="word",
             state="disabled",
-            bg="#FFFFFF",
-            fg="#0F172A",
+            bg=DC_CHAT_BG,
+            fg=DC_TEXT_BODY,
+            insertbackground=DC_TEXT_BRIGHT,
+            selectbackground=DC_BLURPLE,
+            selectforeground="#FFFFFF",
             font=("Segoe UI", 10),
             relief="flat",
-            padx=12,
-            pady=10,
+            bd=0,
+            highlightthickness=0,
+            padx=16,
+            pady=12,
             spacing1=3,
-            spacing3=6,
+            spacing3=7,
             cursor="arrow",
         )
         self.chat_text.grid(row=1, column=0, sticky="nsew")
 
-        scrollbar = ttk.Scrollbar(chat_card, orient="vertical", command=self.chat_text.yview)
+        scrollbar = ttk.Scrollbar(
+            chat_area,
+            orient="vertical",
+            command=self.chat_text.yview,
+            style="Discord.Vertical.TScrollbar",
+        )
         scrollbar.grid(row=1, column=1, sticky="ns")
         self.chat_text.configure(yscrollcommand=scrollbar.set)
 
-        self.chat_text.tag_configure("time", foreground="#64748B", font=("Consolas", 9))
-        self.chat_text.tag_configure("history_badge", foreground="#7C3AED", font=("Consolas", 9, "bold"))
-        self.chat_text.tag_configure("self_sender", foreground="#1D4ED8", font=("Segoe UI", 10, "bold"))
-        self.chat_text.tag_configure("peer_sender", foreground="#047857", font=("Segoe UI", 10, "bold"))
-        self.chat_text.tag_configure("body", foreground="#0F172A", font=("Segoe UI", 10))
-        self.chat_text.tag_configure("recalled", foreground="#94A3B8", font=("Segoe UI", 10, "italic"))
-        self.chat_text.tag_configure("file_meta", foreground="#0369A1", font=("Segoe UI", 9, "bold"))
-        self.chat_text.tag_configure("request_notice", foreground="#B45309", font=("Segoe UI", 9, "bold"))
-        self.chat_text.tag_configure("system", foreground="#475569", font=("Segoe UI", 9, "italic"))
-        self.chat_text.tag_configure("error", foreground="#DC2626", font=("Segoe UI", 9, "bold"))
+        self.chat_text.tag_configure("time", foreground=DC_TEXT_FAINT, font=("Consolas", 9))
+        self.chat_text.tag_configure("history_badge", foreground=DC_PURPLE, font=("Consolas", 9, "bold"))
+        self.chat_text.tag_configure("self_sender", foreground="#79B8FF", font=("Segoe UI", 10, "bold"))
+        self.chat_text.tag_configure("peer_sender", foreground="#3DD68C", font=("Segoe UI", 10, "bold"))
+        self.chat_text.tag_configure("body", foreground=DC_TEXT_BODY, font=("Segoe UI", 10))
+        self.chat_text.tag_configure("recalled", foreground=DC_TEXT_FAINT, font=("Segoe UI", 10, "italic"))
+        self.chat_text.tag_configure("file_meta", foreground=DC_CYAN, font=("Segoe UI", 9, "bold"))
+        self.chat_text.tag_configure("request_notice", foreground=DC_GOLD, font=("Segoe UI", 9, "bold"))
+        self.chat_text.tag_configure("system", foreground=DC_TEXT_MUTED, font=("Segoe UI", 9, "italic"))
+        self.chat_text.tag_configure("error", foreground=DC_RED_TEXT, font=("Segoe UI", 9, "bold"))
 
-        # 3. Khung nhập tin & đính kèm File/Ảnh phía dưới
-        bottom_frame = tk.Frame(self.root, bg="#F1F5F9")
-        bottom_frame.grid(row=2, column=0, sticky="ew", padx=12, pady=(4, 12))
-        bottom_frame.columnconfigure(0, weight=1)
+        # 3. Khung soạn tin nhắn kiểu Discord Pill phía dưới vùng chat
+        bottom_wrap = tk.Frame(chat_area, bg=DC_CHAT_BG, padx=16, pady=10)
+        bottom_wrap.grid(row=2, column=0, columnspan=2, sticky="ew")
+        bottom_wrap.columnconfigure(0, weight=1)
 
-        composer_card = tk.Frame(
-            bottom_frame,
-            bg="#FFFFFF",
-            highlightbackground="#CBD5E1",
+        composer = tk.Frame(
+            bottom_wrap,
+            bg=DC_INPUT_BG,
+            highlightbackground="#26282C",
             highlightthickness=1,
             padx=8,
-            pady=8,
+            pady=7,
         )
-        composer_card.grid(row=0, column=0, sticky="ew")
-        composer_card.columnconfigure(1, weight=1)
+        composer.grid(row=0, column=0, sticky="ew")
+        composer.columnconfigure(1, weight=1)
 
         self.attach_btn = ttk.Button(
-            composer_card,
+            composer,
             text="📎 File / Ảnh",
             style="Secondary.TButton",
             command=self.choose_and_send_file,
@@ -430,13 +680,18 @@ class ChatClientGUI:
         self.attach_btn.grid(row=0, column=0, sticky="ns", padx=(0, 8))
 
         self.input_text = tk.Text(
-            composer_card,
+            composer,
             height=3,
             wrap="word",
             font=("Segoe UI", 10),
-            bg="#FFFFFF",
-            fg="#0F172A",
+            bg=DC_INPUT_BG,
+            fg=DC_TEXT_BODY,
+            insertbackground=DC_TEXT_BRIGHT,
+            selectbackground=DC_BLURPLE,
+            selectforeground="#FFFFFF",
             relief="flat",
+            bd=0,
+            highlightthickness=0,
             padx=4,
             pady=2,
             undo=True,
@@ -444,28 +699,28 @@ class ChatClientGUI:
         self.input_text.grid(row=0, column=1, sticky="ew", padx=(0, 8))
 
         self.send_btn = ttk.Button(
-            composer_card,
+            composer,
             text="Gửi tin",
             style="Action.TButton",
             command=self.send_current_message,
         )
         self.send_btn.grid(row=0, column=2, sticky="ns")
 
-        info_bar = tk.Frame(bottom_frame, bg="#F1F5F9")
-        info_bar.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        info_bar = tk.Frame(bottom_wrap, bg=DC_CHAT_BG)
+        info_bar.grid(row=1, column=0, sticky="ew", pady=(5, 0))
         info_bar.columnconfigure(0, weight=1)
 
         ttk.Label(
             info_bar,
-            text="Enter: Gửi  |  Gõ /// xem thành viên  |  /kick <tên>  |  /leave  |  /quit: Thoát",
+            text="Enter: Gửi  •  Shift+Enter: Xuống dòng  •  /// xem thành viên  •  /kick <tên>  •  /leave  •  /quit",
             style="Hint.TLabel",
         ).grid(row=0, column=0, sticky="w")
 
         self.byte_counter_label = tk.Label(
             info_bar,
             textvariable=self.byte_counter_var,
-            bg="#F1F5F9",
-            fg="#475569",
+            bg=DC_CHAT_BG,
+            fg=DC_TEXT_FAINT,
             font=("Consolas", 9),
         )
         self.byte_counter_label.grid(row=0, column=1, sticky="e", padx=(8, 2))
@@ -480,9 +735,9 @@ class ChatClientGUI:
         scr_h = self.root.winfo_screenheight()
 
         min_w = min(req_w + int(24 * dpi_scale), int(scr_w * 0.94))
-        min_h = min(max(req_h, int(480 * dpi_scale)), int(scr_h * 0.88))
-        init_w = min(max(min_w, int(860 * dpi_scale)), int(scr_w * 0.94))
-        init_h = min(max(min_h, int(580 * dpi_scale)), int(scr_h * 0.88))
+        min_h = min(max(req_h, int(500 * dpi_scale)), int(scr_h * 0.88))
+        init_w = min(max(min_w, int(920 * dpi_scale)), int(scr_w * 0.94))
+        init_h = min(max(min_h, int(620 * dpi_scale)), int(scr_h * 0.88))
 
         self.root.minsize(min_w, min_h)
         self.root.geometry(f"{init_w}x{init_h}")
@@ -504,32 +759,32 @@ class ChatClientGUI:
         owner = self.room_owners.get(room, "")
         is_priv = room in self.private_rooms
         priv_badge = "🔒 Riêng tư" if is_priv else "🌐 Công khai"
-        connected = self.client.is_connected
+        ready = self.client.is_connected and self._session_ready
 
-        self.members_btn.configure(state="normal" if connected else "disabled")
+        self.members_btn.configure(state="normal" if ready else "disabled")
 
         if room == LOBBY_ROOM:
-            self.room_banner_var.set("#chung — Sảnh chung mặc định")
+            self.room_banner_var.set("# chung  —  Sảnh chung mặc định")
             self.room_action_btn.grid_remove()
             return
 
         if owner and owner == self.active_username:
-            self.room_banner_var.set(f"👑 #{room} [{priv_badge}] — Bạn là Admin phòng")
+            self.room_banner_var.set(f"👑 # {room}  [{priv_badge}]  •  Admin phòng")
             self.room_action_btn.configure(
                 text="🗑️ Xóa phòng",
                 style="Danger.TButton",
                 command=self.delete_current_room,
-                state="normal" if connected else "disabled",
+                state="normal" if ready else "disabled",
             )
             self.room_action_btn.grid()
         else:
-            owner_desc = f"Admin: {owner}" if owner else "Phòng hệ thống"
-            self.room_banner_var.set(f"#{room} [{priv_badge}] — {owner_desc}")
+            owner_desc = f"Admin: {owner}" if owner else "Kênh hệ thống"
+            self.room_banner_var.set(f"# {room}  [{priv_badge}]  •  {owner_desc}")
             self.room_action_btn.configure(
                 text="🚪 Rời phòng",
                 style="Secondary.TButton",
                 command=self.leave_current_room,
-                state="normal" if connected else "disabled",
+                state="normal" if ready else "disabled",
             )
             self.room_action_btn.grid()
 
@@ -604,7 +859,6 @@ class ChatClientGUI:
             self.append_error_log("Đang chờ server xác nhận phiên.")
             return
 
-        # Giữ highlight phòng hiện tại cho tới khi Server xác nhận cho vào qua gói room_list
         self._populate_room_listbox()
         try:
             pkt = encode_message(
@@ -658,9 +912,7 @@ class ChatClientGUI:
                         pass
 
         except Exception as err:
-            self.append_error_log(
-                f"Không thể gửi phản hồi duyệt: {err}"
-            )
+            self.append_error_log(f"Không thể gửi phản hồi duyệt: {err}")
 
     def send_kick_member(self, room: str, target_user: str) -> None:
         if not self.client.is_connected or not self._session_ready:
@@ -732,44 +984,50 @@ class ChatClientGUI:
         byte_len = measure_chat_bytes(self._get_input_content())
         self.byte_counter_var.set(f"{byte_len:,} / {MAX_SIZE:,} byte")
         if byte_len > MAX_SIZE:
-            self.byte_counter_label.configure(fg="#DC2626", font=("Consolas", 9, "bold"))
+            self.byte_counter_label.configure(fg=DC_RED_TEXT, font=("Consolas", 9, "bold"))
         else:
-            self.byte_counter_label.configure(fg="#475569", font=("Consolas", 9))
+            self.byte_counter_label.configure(fg=DC_TEXT_FAINT, font=("Consolas", 9))
 
     def _refresh_ui_state(self, endpoint: str = "") -> None:
+        self.user_badge_name_var.set(self.active_username)
+
         if self.client.is_connecting:
-            self.connect_btn.configure(text="Đang nối...", state="disabled")
+            self.connect_btn.configure(text="Đang nối...", style="Secondary.TButton", state="disabled")
             self.send_btn.configure(state="disabled")
             self.attach_btn.configure(state="disabled")
             self.host_entry.configure(state="disabled")
             self.port_entry.configure(state="disabled")
             self.name_entry.configure(state="disabled")
             self.status_var.set("● Đang kết nối...")
-            self.status_label.configure(fg="#D97706")
+            self.status_label.configure(fg=DC_GOLD)
+            self._draw_user_avatar(DC_GOLD)
         elif self.client.is_connected:
-            self.connect_btn.configure(text="Ngắt kết nối", state="normal")
+            self.connect_btn.configure(text="Ngắt kết nối", style="Danger.TButton", state="normal")
             action_state = "normal" if self._session_ready else "disabled"
             self.send_btn.configure(state=action_state)
             self.attach_btn.configure(state=action_state)
             self.host_entry.configure(state="disabled")
             self.port_entry.configure(state="disabled")
             self.name_entry.configure(state="disabled")
-            target = f" ({endpoint})" if endpoint else ""
-            self.status_var.set(
-                f"● Đã kết nối{target} — {self.active_username}  |  Phòng: #{self.current_room}"
-            )
-            if not self._session_ready:
-                self.status_var.set("● Đã nối TCP — đang chờ server xác nhận phiên…")
-            self.status_label.configure(fg="#16A34A" if self._session_ready else "#D97706")
+            if self._session_ready:
+                target = f" ({endpoint})" if endpoint else ""
+                self.status_var.set(f"Trực tuyến{target} • #{self.current_room}")
+                self.status_label.configure(fg=DC_GREEN)
+                self._draw_user_avatar(DC_GREEN)
+            else:
+                self.status_var.set("Đang xác nhận phiên…")
+                self.status_label.configure(fg=DC_GOLD)
+                self._draw_user_avatar(DC_GOLD)
         else:
-            self.connect_btn.configure(text="Kết nối", state="normal")
+            self.connect_btn.configure(text="Kết nối", style="Action.TButton", state="normal")
             self.send_btn.configure(state="disabled")
             self.attach_btn.configure(state="disabled")
             self.host_entry.configure(state="normal")
             self.port_entry.configure(state="normal")
             self.name_entry.configure(state="normal")
-            self.status_var.set("● Chưa kết nối")
-            self.status_label.configure(fg="#64748B")
+            self.status_var.set("Ngoại tuyến")
+            self.status_label.configure(fg=DC_TEXT_FAINT)
+            self._draw_user_avatar(DC_TEXT_FAINT)
 
         self._update_room_banner_and_action_btn()
 
@@ -777,6 +1035,7 @@ class ChatClientGUI:
         self._session_ready = False
         self._incoming_files.clear()
         self._outgoing_files.clear()
+        self._recalled_ids.clear()
         self._explicit_connect_room = None
 
         self.client.disconnect()
@@ -809,6 +1068,7 @@ class ChatClientGUI:
             return
 
         self.active_username = username
+        self._recalled_ids.clear()
         self.clear_chat_history()
         self._session_ready = False
         if self.client.connect_async(host, port, timeout=5.0):
@@ -846,8 +1106,11 @@ class ChatClientGUI:
             self.append_error_log(f"Không thể đọc tệp: {err}")
             return
 
-        if (not self.client.is_connected or not self._session_ready
-                or connection_id != self.client._connection_id):
+        if (
+            not self.client.is_connected
+            or not self._session_ready
+            or connection_id != self.client._connection_id
+        ):
             self.append_error_log("Phiên đã thay đổi trong lúc chọn file. Hãy chọn gửi lại.")
             return
 
@@ -887,7 +1150,6 @@ class ChatClientGUI:
             self.append_error_log("Đang chờ server xác nhận phiên.")
             return
 
-        # Lệnh nhanh '///' hoặc '/members' để kiểm tra danh sách thành viên trong phòng
         if stripped in {"///", "/members"}:
             self._clear_input()
             self.request_members_check(open_dialog=False)
@@ -950,11 +1212,14 @@ class ChatClientGUI:
             pass
         finally:
             if self.root.winfo_exists():
-                self.root.after(POLL_INTERVAL_MS, self._poll_network_events)
+                self._poll_after_id = self.root.after(
+                    POLL_INTERVAL_MS, self._poll_network_events
+                )
 
     def _handle_network_event(self, event_type: str, data: object) -> None:
         if event_type == EVENT_CONNECTED:
             self._session_ready = False
+            self._recalled_ids.clear()
             endpoint = str(data or "")
             self._refresh_ui_state(endpoint=endpoint)
             try:
@@ -994,6 +1259,7 @@ class ChatClientGUI:
             self._session_ready = False
             self._incoming_files.clear()
             self._outgoing_files.clear()
+            self._recalled_ids.clear()
             self.root.title("TCP Socket Chat — Đồ án Mạng máy tính")
             self._refresh_ui_state()
             self.append_system_log(str(data or "Đã ngắt kết nối."))
@@ -1001,6 +1267,7 @@ class ChatClientGUI:
         elif event_type == EVENT_ERROR:
             if not self.client.is_connected:
                 self._session_ready = False
+                self._recalled_ids.clear()
             self._incoming_files.clear()
             self._outgoing_files.clear()
             self.root.title("TCP Socket Chat — Đồ án Mạng máy tính")
@@ -1066,7 +1333,13 @@ class ChatClientGUI:
             display_sender = f"Bạn ({sender})" if is_self else sender
             mid = msg.get("msg_id")
 
-            if msg.get("recalled"):
+            # Chặn khôi phục nội dung nếu đã có sự kiện thu hồi đến trước (D06)
+            already_recalled = bool(msg.get("recalled")) or (
+                mid is not None and mid in self._recalled_ids
+            )
+            if already_recalled:
+                if mid is not None:
+                    self._recalled_ids.add(mid)
                 self.append_recalled_placeholder(
                     sender=display_sender,
                     raw_sender=sender,
@@ -1094,15 +1367,27 @@ class ChatClientGUI:
             if msg.get("room") and msg["room"] != self.current_room:
                 return
             fname, fbytes = cached
+            mid = msg["msg_id"]
+            ts = msg.get("timestamp") or now_hhmmss()
+            if mid in self._recalled_ids:
+                self.append_recalled_placeholder(
+                    sender=f"Bạn ({self.active_username})",
+                    raw_sender=self.active_username,
+                    timestamp=ts,
+                    is_self=True,
+                    is_history=False,
+                    msg_id=mid,
+                )
+                return
             self.append_file_message(
                 sender=f"Bạn ({self.active_username})",
                 raw_sender=self.active_username,
                 filename=fname,
                 file_bytes=fbytes,
-                timestamp=msg.get("timestamp") or now_hhmmss(),
+                timestamp=ts,
                 is_self=True,
                 is_history=False,
-                msg_id=msg["msg_id"],
+                msg_id=mid,
             )
 
         elif mtype == "file_start":
@@ -1123,6 +1408,21 @@ class ChatClientGUI:
             pending = self._incoming_files.pop(msg["file_id"], None)
             if pending is None or pending.room != self.current_room:
                 return
+            is_self = pending.sender == self.active_username
+            display_sender = (
+                f"Bạn ({pending.sender})" if is_self else pending.sender
+            )
+            # Nếu tệp/ảnh này đã bị thu hồi trước khi nhận xong mảnh lịch sử (D06)
+            if pending.msg_id is not None and pending.msg_id in self._recalled_ids:
+                self.append_recalled_placeholder(
+                    sender=display_sender,
+                    raw_sender=pending.sender,
+                    timestamp=pending.timestamp,
+                    is_self=is_self,
+                    is_history=pending.is_history,
+                    msg_id=pending.msg_id,
+                )
+                return
             if any(i not in pending.chunks for i in range(pending.total_chunks)):
                 self.append_error_log(f"Nhận thiếu mảnh dữ liệu của tệp '{pending.filename}'.")
                 return
@@ -1130,10 +1430,6 @@ class ChatClientGUI:
             if len(assembled) != pending.expected_size:
                 self.append_error_log(f"Kích thước tệp '{pending.filename}' không khớp khai báo.")
                 return
-            is_self = pending.sender == self.active_username
-            display_sender = (
-                f"Bạn ({pending.sender})" if is_self else pending.sender
-            )
             self.append_file_message(
                 sender=display_sender,
                 raw_sender=pending.sender,
@@ -1147,6 +1443,8 @@ class ChatClientGUI:
 
         elif mtype == "recall":
             if msg.get("room") and msg["room"] != self.current_room:
+                # Vẫn ghi nhớ msg_id đã thu hồi để phòng lịch sử đến muộn (D06)
+                self._recalled_ids.add(msg["msg_id"])
                 return
             self.apply_message_recall(
                 msg_id=msg["msg_id"],
@@ -1168,7 +1466,6 @@ class ChatClientGUI:
         online_set = set(msg.get("online_members") or [])
         pending: List[str] = list(msg.get("pending_requests") or [])
 
-        # In tóm tắt danh sách thành viên trực tiếp lên khung chat (hỗ trợ lệnh ///)
         formatted = []
         for m in members:
             crown = "👑 " if (owner and m == owner) else ""
@@ -1182,7 +1479,6 @@ class ChatClientGUI:
             summary += f" | Đang chờ duyệt ({len(pending)}): " + ", ".join(pending)
         self.append_system_log(summary)
 
-        # Mở hoặc làm mới hộp thoại Quản lý Thành viên nếu người dùng bấm nút '👥 Thành viên' (hoặc hộp thoại đang mở)
         dialog_alive = (
             self._members_dialog is not None and self._members_dialog.winfo_exists()
         )
@@ -1208,12 +1504,12 @@ class ChatClientGUI:
     ) -> None:
         if self._members_dialog is None or not self._members_dialog.winfo_exists():
             dlg = tk.Toplevel(self.root)
-            dlg.configure(bg="#F8FAFC")
+            dlg.configure(bg=DC_SIDEBAR_BG)
             dlg.transient(self.root)
             dpi_scale = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
-            dlg.geometry(f"{int(440 * dpi_scale)}x{int(400 * dpi_scale)}")
+            dlg.geometry(f"{int(460 * dpi_scale)}x{int(420 * dpi_scale)}")
             self._members_dialog = dlg
-            self._members_body_frame = tk.Frame(dlg, bg="#F8FAFC", padx=14, pady=12)
+            self._members_body_frame = tk.Frame(dlg, bg=DC_SIDEBAR_BG, padx=14, pady=12)
             self._members_body_frame.pack(fill="both", expand=True)
 
         assert self._members_dialog is not None and self._members_body_frame is not None
@@ -1228,16 +1524,16 @@ class ChatClientGUI:
         tk.Label(
             self._members_body_frame,
             text=f"DANH SÁCH THÀNH VIÊN #{room.upper()} ({len(members)})",
-            bg="#F8FAFC",
-            fg="#0F172A",
+            bg=DC_SIDEBAR_BG,
+            fg=DC_TEXT_BRIGHT,
             font=("Segoe UI", 10, "bold"),
             anchor="w",
         ).pack(fill="x", pady=(0, 8))
 
         list_card = tk.Frame(
             self._members_body_frame,
-            bg="#FFFFFF",
-            highlightbackground="#CBD5E1",
+            bg=DC_CHAT_BG,
+            highlightbackground=DC_DIVIDER,
             highlightthickness=1,
             padx=10,
             pady=8,
@@ -1245,15 +1541,15 @@ class ChatClientGUI:
         list_card.pack(fill="both", expand=True)
 
         for member in members:
-            row = tk.Frame(list_card, bg="#FFFFFF", pady=3)
+            row = tk.Frame(list_card, bg=DC_CHAT_BG, pady=4)
             row.pack(fill="x")
             status_icon = "🟢 Đang ở phòng" if member in online_set else "⚪ Đã tham gia"
             role_icon = "👑 Admin" if (owner and member == owner) else "Thành viên"
             tk.Label(
                 row,
                 text=f"{member}  —  {role_icon} ({status_icon})",
-                bg="#FFFFFF",
-                fg="#0F172A" if member in online_set else "#64748B",
+                bg=DC_CHAT_BG,
+                fg=DC_TEXT_BRIGHT if member in online_set else DC_TEXT_MUTED,
                 font=("Segoe UI", 9, "bold" if member == owner else "normal"),
                 anchor="w",
             ).pack(side="left", fill="x", expand=True)
@@ -1270,16 +1566,16 @@ class ChatClientGUI:
             tk.Label(
                 self._members_body_frame,
                 text=f"YÊU CẦU XIN VÀO PHÒNG ({len(pending)})",
-                bg="#F8FAFC",
-                fg="#B45309",
+                bg=DC_SIDEBAR_BG,
+                fg=DC_GOLD,
                 font=("Segoe UI", 9, "bold"),
                 anchor="w",
             ).pack(fill="x", pady=(10, 4))
 
             req_card = tk.Frame(
                 self._members_body_frame,
-                bg="#FFFBEB",
-                highlightbackground="#FCD34D",
+                bg=DC_USERBAR_BG,
+                highlightbackground=DC_GOLD,
                 highlightthickness=1,
                 padx=10,
                 pady=6,
@@ -1287,13 +1583,13 @@ class ChatClientGUI:
             req_card.pack(fill="x")
 
             for req_user in pending:
-                rrow = tk.Frame(req_card, bg="#FFFBEB", pady=2)
+                rrow = tk.Frame(req_card, bg=DC_USERBAR_BG, pady=3)
                 rrow.pack(fill="x")
                 tk.Label(
                     rrow,
                     text=f"🔔 {req_user} xin vào #{room}",
-                    bg="#FFFBEB",
-                    fg="#92400E",
+                    bg=DC_USERBAR_BG,
+                    fg=DC_GOLD,
                     font=("Segoe UI", 9, "bold"),
                 ).pack(side="left", fill="x", expand=True)
 
@@ -1317,7 +1613,6 @@ class ChatClientGUI:
     def append_join_request_prompt(
         self, room: str, requester: str, timestamp: str
     ) -> None:
-        """Hiển thị thông báo xin vào phòng kèm nút Duyệt / Từ chối ngay trong khung chat của Admin."""
         self.chat_text.configure(state="normal")
         self.chat_text.insert("end", f"[{timestamp}] ", "time")
         self.chat_text.insert(
@@ -1478,24 +1773,32 @@ class ChatClientGUI:
             "file_meta",
         )
 
+        msg_refs: List[object] = []
         save_btn = ttk.Button(
             self.chat_text,
             text="💾 Lưu về máy",
             style="Inline.TButton",
             command=lambda fn=filename, fb=file_bytes: self._save_received_file(fn, fb),
         )
-        self._widget_refs.append(save_btn)
+        msg_refs.append(save_btn)
         self.chat_text.window_create("end", window=save_btn)
 
         if is_self and msg_id is not None:
             self.chat_text.insert("end", " ")
-            self.chat_text.window_create("end", window=self._create_recall_button(msg_id))
+            recall_btn = self._create_recall_button(msg_id)
+            msg_refs.append(recall_btn)
+            self.chat_text.window_create("end", window=recall_btn)
 
         preview = self._try_build_image_preview(filename, file_bytes)
         if preview is not None:
-            self._widget_refs.append(preview)
+            msg_refs.append(preview)
             self.chat_text.insert("end", "\n    ")
             self.chat_text.image_create("end", image=preview, padx=4, pady=4)
+
+        if msg_id is not None:
+            self._msg_widget_refs.setdefault(msg_id, []).extend(msg_refs)
+        else:
+            self._widget_refs.extend(msg_refs)
 
         end_idx = self.chat_text.index("end-1c")
         if msg_id is not None:
@@ -1532,6 +1835,9 @@ class ChatClientGUI:
         self.chat_text.configure(state="disabled")
 
     def apply_message_recall(self, msg_id: int, sender: str, timestamp: str) -> None:
+        # Luôn lưu trạng thái thu hồi theo ID kể cả khi chưa dựng widget (D06)
+        self._recalled_ids.add(msg_id)
+
         tag_name = f"msg_{msg_id}"
         ranges = self.chat_text.tag_ranges(tag_name)
         if not ranges:
@@ -1554,6 +1860,7 @@ class ChatClientGUI:
         self.chat_text.configure(state="normal")
         self.chat_text.delete(start_pos, end_pos)
         self.chat_text.tag_delete(tag_name)
+        self._msg_widget_refs.pop(msg_id, None)
         self.chat_text.insert(
             start_pos,
             prefix,
@@ -1583,13 +1890,23 @@ class ChatClientGUI:
         self.chat_text.delete("1.0", "end")
         self.chat_text.configure(state="disabled")
         self._rendered_meta.clear()
+        self._msg_widget_refs.clear()
         self._widget_refs.clear()
 
     def on_close(self) -> None:
         try:
+            if self._poll_after_id is not None:
+                self.root.after_cancel(self._poll_after_id)
+                self._poll_after_id = None
+        except Exception:
+            pass
+        try:
             self._graceful_disconnect()
         except Exception:
             pass
+        self._rendered_meta.clear()
+        self._msg_widget_refs.clear()
+        self._widget_refs.clear()
         self.root.destroy()
 
 

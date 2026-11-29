@@ -2,6 +2,30 @@
 
 Lịch sử thay đổi theo ngày, bản mới nhất ở trên. Chưa phát hành phiên bản có tag. Mã Dxx trỏ tới cùng một vấn đề trong biên bản và kế hoạch sửa; số issue/PR của GitHub là số riêng.
 
+## 2026-11-29 — Sửa các lỗi P1 (D02, D04, D05, D06, D08) và nâng cấp UI phong cách Discord
+
+### Đã sửa
+
+- **D02 (đăng nhập đồng thời trùng tên):** gộp bước kiểm tra tên trùng và đánh dấu phiên `welcomed = True` vào cùng vùng khóa `_lock` trong `_register_username()` của `chat_server.py`.
+- **D04 & D05 (tính nhất quán phòng khi kick/xóa phòng):** bỏ gọi `ensure_room()` trong `save_chat()` và `save_file()`; bổ sung `save_chat_if_allowed()` và `save_file_if_allowed()` kiểm tra tồn tại phòng, đúng phiên bản `rooms.id` (`expected_room_id`), không bị ban và còn là thành viên ngay trong cùng transaction SQLite; dọn `incoming_files` của phòng cũ khi bị kick/rời/xóa phòng.
+- **D06 (thu hồi đến trước lịch sử phát lại):** GUI lưu tập `_recalled_ids` kể cả khi chưa có widget nên gói chat/file/ảnh lịch sử đến muộn chỉ hiển thị trạng thái đã thu hồi; phía server kiểm tra lại `is_message_recalled()` trong quá trình phát lại lịch sử.
+- **D08 (ngân sách metadata file & phát lại lịch sử):** giới hạn `MAX_FILENAME_BYTES = 255` byte UTF-8 trong `protocol.py`, kiểm tra kích thước phản hồi mở rộng `file_start`/`file_saved` trước khi nhận/lưu, và bọc từng mục trong `_replay_room_history()` để bỏ qua bản ghi cũ lỗi thay vì ngắt cả phiên.
+- **Giao diện Discord Dark Mode (`gui_client.py`):** thiết kế lại giao diện tối theo phong cách Discord (Server Rail bên trái, Sidebar kênh văn bản, thẻ trạng thái người dùng kèm avatar góc dưới trái, khung chat tối `#313338`, nút Blurple `#5865F2`, hộp thoại thành viên tối màu) và giữ nguyên toàn bộ cơ chế hàng đợi gửi nền D07.
+
+### Kiểm thử
+
+- Bổ sung 5 ca hồi quy P1 trong `test_p1_fixes.py` (D02 8 client đồng thời, D04 kick tranh chấp lưu file, D05 chat/file sau xóa phòng Private, D06 recall trước lịch sử chat/PNG, D08 giới hạn tên file và bỏ qua bản ghi lịch sử lỗi).
+- Toàn bộ **36/36 ca đạt cục bộ** (`test_client_integration`, `test_regression`, `test_network_lifecycle`, `test_ui_send_queue`, `test_p1_fixes`).
+
+```powershell
+py -X utf8 -m unittest -v test_client_integration test_regression test_network_lifecycle test_ui_send_queue test_p1_fixes
+```
+
+### Phần còn lại
+
+- D01 (xác thực/tài khoản thay cho tên hiển thị) giữ nguyên giới hạn thiết kế demo nhóm tin cậy chờ nhóm thống nhất.
+- Các mục P2 còn mở (D09, D11 và phần theo dõi tiếp D03/D07) và kiểm thử LAN hai máy giữ nguyên trạng thái mở.
+
 ## 2026-11-28 — Sửa D07: giao diện không chờ khóa gửi/mạng
 
 ### Đã sửa

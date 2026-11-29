@@ -30,6 +30,8 @@ ALLOWED_TYPES = {
 BINARY_MAGIC = b"\x89BIN"
 FILE_CHUNK_SIZE = 48 * 1024  # 48 KiB mỗi mảnh (< giới hạn 64 KiB của transport.py)
 MAX_FILE_SIZE = 5 * 1024 * 1024  # Tối đa 5 MB mỗi file/ảnh
+MAX_FILENAME_BYTES = 255  # Giới hạn độ dài tên tệp theo byte UTF-8 (D08)
+MAX_SQLITE_INT64 = 2**63 - 1
 
 
 class ProtocolError(ValueError):
@@ -139,8 +141,8 @@ def _validate_message(message) -> None:
 
     if "msg_id" in message:
         mid = message["msg_id"]
-        if isinstance(mid, bool) or not isinstance(mid, int) or mid <= 0:
-            raise ProtocolError("msg_id phải là số nguyên dương")
+        if isinstance(mid, bool) or not isinstance(mid, int) or not (1 <= mid <= MAX_SQLITE_INT64):
+            raise ProtocolError(f"msg_id phải là số nguyên từ 1 đến {MAX_SQLITE_INT64}")
 
     if msg_type in {"hello", "join_request"} and not message["username"].strip():
         raise ProtocolError("username không được để trống")
@@ -188,6 +190,10 @@ def _validate_message(message) -> None:
             raise ProtocolError("file_id và filename không được để trống")
         if len(message["file_id"].encode("utf-8")) > 64:
             raise ProtocolError("file_id phải dài tối đa 64 byte UTF-8")
+        if len(message["filename"].encode("utf-8")) > MAX_FILENAME_BYTES:
+            raise ProtocolError(
+                f"filename phải dài tối đa {MAX_FILENAME_BYTES} byte UTF-8"
+            )
         size = message["size"]
         total_chunks = message["total_chunks"]
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:
