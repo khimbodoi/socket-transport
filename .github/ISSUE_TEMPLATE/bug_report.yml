@@ -1,0 +1,39 @@
+name: Báo lỗi
+description: Ghi lại lỗi để nhóm có thể tái hiện và kiểm thử sau sửa.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: input
+    id: revision
+    attributes:
+      label: Branch và commit
+      description: Dán kết quả git rev-parse HEAD; ghi chạy P2P hay đa phòng.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện
+      description: Lệnh khởi động, số instance/máy, thao tác và dữ liệu demo.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kết quả mong muốn
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Kết quả thực tế và log/ảnh
+      description: Bỏ nội dung riêng tư hoặc thông tin không liên quan trước khi đăng.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Môi trường
+      description: Hệ điều hành, Python, localhost/hai máy, loại mạng và card mạng nếu liên quan.
+    validations:
+      required: true

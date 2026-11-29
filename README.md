@@ -1,5 +1,11 @@
 # LAN Chat & File Sharing (Peer-to-Peer UDP + TCP) — Đồ án Mạng máy tính
 
+[![Python tests](https://github.com/khimbodoi/socket-transport/actions/workflows/tests.yml/badge.svg)](https://github.com/khimbodoi/socket-transport/actions/workflows/tests.yml)
+
+**Trạng thái:** 47/47 bài kiểm thử cục bộ đạt. **LAN hai máy, Wireshark, báo cáo và demo cuối chưa hoàn tất.**
+
+[Trạng thái lỗi và nghiệm thu](docs/TRANG_THAI.md) · [Changelog](CHANGELOG.md) · [Cách đóng góp](CONTRIBUTING.md) · [Báo lỗi/nhận việc](https://github.com/khimbodoi/socket-transport/issues)
+
 Ứng dụng chat và truyền tệp trực tiếp ngang hàng (**Peer-to-Peer — P2P**) trên mạng LAN bằng Python chuẩn (`socket`, `threading`, `tkinter`), giao diện **Discord Dark Mode**. Bên cạnh chương trình P2P chính theo đúng đề bài (`p2p_chat.py`), kho mã vẫn giữ đầy đủ mô-đun mở rộng phòng chat SQLite (`chat_server.py` + `gui_client.py`) và bản echo cơ sở (`server.py` + `client.py`).
 
 ## 1. Đối chiếu các chức năng P2P theo đề bài
@@ -160,8 +166,15 @@ py -X utf8 -m unittest -v test_p2p_lan_chat
 
 ## 7. Trạng thái nghiệm thu ngày 29/11/2026
 
-- R01 (`/leave` còn giữ TCP) và R02 (thoát GUI đợi khóa gửi) đã sửa trên branch P2P. Theo dõi [issue #6](https://github.com/khimbodoi/socket-transport/issues/6).
+- R01 (`/leave` còn giữ TCP) và R02 (thoát GUI đợi khóa gửi) đã sửa; xem bảng trạng thái để đối chiếu bản tích hợp hiện tại. Theo dõi [issue #6](https://github.com/khimbodoi/socket-transport/issues/6).
 - `/leave` đóng đúng session hiện tại; peer bên kia nhận EOF và có thể kết nối lại. `/quit` không chờ gửi TCP `bye`: đóng socket để hủy I/O, dọn mạng/đợi thread ở worker nền không đụng widget Tk.
 - Cửa sổ đóng trước khi cleanup mạng hoàn tất; worker không phải daemon để tiến trình có thời gian dọn tài nguyên. Tin/file đang gửi có thể bị hủy khi người dùng ngắt, không tự gửi lại.
 - Kết quả cục bộ: 47/47 đạt. [Biên bản TXT](docs/KET_QUA_P2P_20261129.txt), [log](docs/kiem-thu/p2p-full-20261129.txt).
 - **LAN hai máy thật: chưa thử, chủ dự án thực hiện sau.** Báo cáo 5–10 trang và ảnh Wireshark UDP/TCP handshake chưa được coi là đã hoàn tất. Kết quả localhost không thay cho demo hai máy.
+
+
+## 8. Đóng góp và theo dõi thay đổi
+
+Lịch sử commit giữ nguyên tác giả. [ndmk-us](https://github.com/ndmk-us) đóng góp giao diện, bản sửa P1 và kiến trúc P2P/discovery; [khimbodoi](https://github.com/khimbodoi) thực hiện nền transport, tích hợp và các đợt sửa/kiểm thử cùng Codex. Chi tiết phần làm của chủ dự án và hỗ trợ AI được ghi trong PR/changelog, không thay thế review của nhóm.
+
+Dùng mẫu issue để báo lỗi/nhận việc và mẫu PR để ghi hành vi trước/sau, lệnh test, log và mục chưa thử. Workflow `Python tests` chạy trên Windows/Python 3.13 cho PR và các branch tích hợp; xem badge/Actions để biết trạng thái thực tế. Badge CI không đại diện cho thử LAN hai máy.
